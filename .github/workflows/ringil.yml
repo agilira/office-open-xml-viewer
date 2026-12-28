@@ -48,6 +48,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        fetch-depth: 0 # some compare with versions before
     - name: Tools
       run: |
         rustup toolchain install "$RUST" --profile minimal --target wasm32-unknown-unknown
