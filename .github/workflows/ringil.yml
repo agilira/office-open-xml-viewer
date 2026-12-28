@@ -41,12 +41,34 @@ jobs:
         name: office-${{ matrix.copy }}
         path: out/
         if-no-files-found: error
-    - name: Tests
-      if: matrix.copy == 1
-      run: cargo test --locked --release -p ooxml-common -p docx-parser -p xlsx-parser -p pptx-parser && pnpm exec vitest run packages/core packages/docx packages/xlsx packages/pptx --testTimeout=20000
+
+  # As upstream runs them: here packages do run their scripts (skia-canvas),
+  # so on a machine that makes nothing we ship.
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - name: Tools
+      run: |
+        rustup toolchain install "$RUST" --profile minimal --target wasm32-unknown-unknown
+        rustup default "$RUST"
+        cargo install wasm-pack --locked --version "$WASM_PACK"
+        corepack enable
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        node-version: 24.22.3
+        package-manager-cache: false
+    - name: Parsers
+      run: cargo test --locked --workspace
+    - name: Viewers
+      run: |
+        corepack enable
+        pnpm install --frozen-lockfile
+        pnpm build:wasm
+        pnpm exec vitest run --testTimeout=20000
 
   same:
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
