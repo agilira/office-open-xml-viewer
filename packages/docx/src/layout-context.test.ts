@@ -154,6 +154,17 @@ describe('layout context resolvers', () => {
     });
   });
 
+  it('lays out no more columns than Word offers', () => {
+    const settings = resolveDocumentLayoutSettings(documentModel());
+    const columns = (count: number, cols: { widthPt: number; spacePt: number }[] = []) =>
+      resolveSectionLayoutContext(settings, section({
+        columns: { count, spacePt: 1, equalWidth: cols.length === 0, sep: false, cols },
+      })).columns;
+    expect(columns(45)).toHaveLength(45);
+    expect(columns(1_000_000)).toEqual(columns(45));
+    expect(columns(2, Array(5_000).fill({ widthPt: 2, spacePt: 1 }))).toHaveLength(45);
+  });
+
   it('normalizes section geometry, columns, and snapToChars grid units', () => {
     const settings = resolveDocumentLayoutSettings(documentModel());
     const context = resolveSectionLayoutContext(settings, section({

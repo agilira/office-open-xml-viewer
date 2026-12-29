@@ -5717,6 +5717,10 @@ function* paginateBodyPassSteps(
         }
         location = acquisitionLocation(state);
         session.moveAcquisitionCursor(location);
+        // One paragraph may run over hundreds of pages, each a measurement of
+        // all that is left of it. Its page is committed here, as between
+        // entries, and the next measurement reads nothing but `cursor`.
+        if (cursor) yield state.pages.length;
       }
       if (!block.textFrameMember) {
         previousParagraph = cutSpaceAfterPt > 0

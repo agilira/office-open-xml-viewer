@@ -1,0 +1,54 @@
+office-viewer v0.1.0 - Limits
+=============================
+
+Release Date: not released yet
+Type: First release under this name. Began as office-open-xml-viewer 0.92.0 by
+Yuki Yokotani (yukiyokotani/silurus, MIT). It takes the place of 0.92.0-1.
+
+CHANGED - name
+--------------
+- office-viewer, with versions of its own. A release is a tag vVERSION; it was
+  ringil-VERSION. The archive is office-VERSION.tar.gz, as before, and the
+  library in it keeps its names.
+
+CHANGED - Excel
+---------------
+- The column headings are taller and the row numbers are centred.
+
+CHANGED - Word
+--------------
+- The page answers while a paragraph of many pages is laid out.
+- A document with thousands of equations lets the page answer while they are
+  drawn.
+- A section has 45 columns at most, as in Word. A file that asks for more is
+  shown with 45.
+
+SECURITY
+--------
+Files that ask for more than these are answered with an error, sooner and
+with less memory:
+
+- Word: 100,000 paragraphs and tables in the body, a million characters in one
+  paragraph, 5,000 tables inside other tables, 1,024 columns in a table, and
+  a bound on the lines of paragraphs that go on over many pages.
+- Excel: the limit on the text of a sheet stops the reading as soon as it is
+  passed.
+
+An SVG picture that repeats itself into hundreds of thousands of elements, or
+asks for extreme filters, is not drawn. The picture Office keeps beside it is
+shown in its place, where there is one.
+
+COMPATIBILITY
+-------------
+The API is the one of office-open-xml-viewer 0.92.0. internalLimitScale raises
+the limits on paragraphs, their lines and tables inside tables; the others are
+fixed.
+
+VERIFIED
+--------
+- The tests of the parsers, over 2600, all pass. Those of the viewers pass but for the
+  ones that need skia-canvas, the demo files or a newer Node, which are left to
+  the release's own machine.
+- Word and PowerPoint files that are not hostile are drawn as by 0.92.0-1, the
+  same pixels: seven files, which is few.
+- Not compared with Office itself.

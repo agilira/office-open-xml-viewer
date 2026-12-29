@@ -5,6 +5,7 @@ import {
   OoxmlDecodedImageLimitError,
 } from './pixel-budget.js';
 import { closeImageBitmapIfSupported } from './image-bitmap-lifecycle.js';
+import { assertSvgBlobComplexity } from './svg-complexity.js';
 
 export interface SvgDecodeTarget {
   /** Minimum retained source-grid width in device pixels. */
@@ -181,6 +182,7 @@ export async function decodeSvgBlobOnMainThread(
   target: SvgDecodeTarget = {},
 ): Promise<ImageBitmap> {
   if (typeof Image === 'undefined') throw new Error('SVG host decode requires HTMLImageElement');
+  await assertSvgBlobComplexity(blob);
   const url = URL.createObjectURL(blob);
   try {
     const image = new Image();

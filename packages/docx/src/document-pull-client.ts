@@ -1,3 +1,4 @@
+import { createBodyBlockBudget } from './layout/resource-budgets.js';
 import type { OoxmlResourceUsageSnapshot, WorkerBridgeTransport } from '@silurus/ooxml-core';
 import {
   BoundedPullSession,
@@ -196,6 +197,8 @@ async function drainDocumentPullSession<TResult>(
     timeoutMs: options.timeoutMs,
   });
   let bodyLength = 0;
+  const admitBody = createBodyBlockBudget(options.internalLimitScale);
+  const admitFinalView = createBodyBlockBudget(options.internalLimitScale);
   const finalViewBlocks: FinalViewBlocks[] = [];
   let finalView: FinalViewModel | undefined;
   try {
@@ -215,6 +218,7 @@ async function drainDocumentPullSession<TResult>(
         }
         if (unit.kind === 'body') {
           bodyLength += unit.body.length;
+          admitBody(unit.body);
           accumulator.acceptBody(unit.body);
           await chunk.ack({ signal: options.signal });
           continue;
@@ -223,6 +227,7 @@ async function drainDocumentPullSession<TResult>(
           if (unit.kind === 'finalViewUnchanged' && unit.start + unit.count > bodyLength) {
             throw new RangeError('DOCX final view refers to blocks the markup view does not have');
           }
+          if (unit.kind === 'finalViewBody') admitFinalView(unit.body);
           if (!accumulator.discardsFinalView) finalViewBlocks.push(unit);
           await chunk.ack({ signal: options.signal });
           continue;

@@ -1,3 +1,4 @@
+import { assertTableGridBudget } from './layout/resource-budgets.js';
 import type { ShapeTextBodyAcquisitionFacts, VmlShapeAcquisitionFacts } from './layout/types.js';
 import {
   automaticSpacingNeighbourhood,
@@ -973,9 +974,11 @@ export function tableSourceAcquisitionInput(
 ): TableSourceAcquisitionInput {
   const cached = tableSourceAcquisitionInputs.get(table);
   if (cached) return cached;
+  const lexical = tableAcquisitionInput(table);
+  assertTableGridBudget(table, lexical.table?.grid?.requiredColumnCount ?? 0);
   const input = deepFreezePlainData({
     semantic: tableColumnSemanticInput(table),
-    lexical: tableAcquisitionInput(table),
+    lexical,
     format: tableFormatInput(table),
   }) as TableSourceAcquisitionInput;
   tableSourceAcquisitionInputs.set(table, input);

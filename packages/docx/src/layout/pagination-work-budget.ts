@@ -8,16 +8,33 @@ import { bodyLayoutPageLimit } from './resource-budgets.js';
 export const PARAGRAPH_ACQUISITION_MISS_BUDGET = 25_000;
 export const MAX_PAGINATION_ACQUISITION_MISSES = 1_000_000;
 
+/** Library resource policy, in lines. A paragraph that continues on another
+ * page is measured whole again from there, so one that runs over n pages costs
+ * n times its lines, and the miss ledger below counts it as one each time. The
+ * paginator gives the thread back at each of its pages; this makes it end. One
+ * paragraph of 600 pages of pictures, or of 80 of text, stays within it. In
+ * ordinary text only the paragraph at the end of a page continues, so a tenth
+ * of a line for each character of the document leaves room for many passes. */
+export const CONTINUED_LINE_WORK_BUDGET = 200_000;
+const CONTINUED_LINES_PER_CHARACTER = 0.1;
+/** The longest single paragraph that is measured at all. */
+export const MAX_PARAGRAPH_SOURCE_UNITS = 1_000_000;
+
 export interface PaginationWorkBudget {
   readonly limit: number;
   readonly misses: number;
   noteMiss(): void;
+  /** Before a paragraph is measured. */
+  admitParagraph(paragraph: Readonly<{ runs: readonly object[] }>): void;
+  /** After a continued paragraph was measured, with the lines it still had. */
+  chargeContinuedLines(lines: number): void;
   admitPageStories(owner: string, pageIndex: number, sources: readonly (SourceRef | null)[]): void;
 }
 
 interface StoryWork {
   readonly story: SourceRef['story'];
   readonly own: number;
+  readonly continuedLines: number;
   readonly children: readonly SourceRef[];
   total?: number;
 }
@@ -43,6 +60,7 @@ function sourceWorkCounter(source: LayoutSourceStore, maxMisses: number) {
     const prior = definitions.get(key);
     if (prior) return prior;
     let own = 1;
+    let continuedLines = 0;
     let visited = 0;
     const children: SourceRef[] = [];
     const pending: object[] = [source.blocks.storyRoot(ref)];
@@ -53,6 +71,7 @@ function sourceWorkCounter(source: LayoutSourceStore, maxMisses: number) {
       }
       const record = pending.pop()! as Record<string, unknown>;
       if (record.type === 'paragraph') own = saturatingAdd(own, 1);
+      if (typeof record.text === 'string') continuedLines += record.text.length * CONTINUED_LINES_PER_CHARACTER;
       if (Array.isArray(record.cells)) own = saturatingAdd(own, record.cells.length);
       if (record.kind === 'compatibility' && Array.isArray(record.paragraphs)) {
         own = saturatingAdd(own, saturatingAdd(1, record.paragraphs.length));
@@ -70,7 +89,7 @@ function sourceWorkCounter(source: LayoutSourceStore, maxMisses: number) {
         }
       }
     }
-    const result: StoryWork = { story: ref.story, own, children };
+    const result: StoryWork = { story: ref.story, own, continuedLines, children };
     definitions.set(key, result);
     return result;
   };
@@ -121,6 +140,7 @@ export function createPaginationWorkBudget(source?: LayoutSourceStore, scale = 1
   const saturatingAdd = (left: number, right: number): number => Math.min(maxMisses, left + right);
   const weights = new Map<string, number>();
   let units = 0;
+  let continuedLines = 0;
   if (source) {
     const work = sourceWorkCounter(source, maxMisses);
     units = work.local({ story: 'body', storyInstance: 'body', path: [] }).own;
@@ -161,12 +181,17 @@ export function createPaginationWorkBudget(source?: LayoutSourceStore, scale = 1
     for (const entry of work.definitions.values()) {
       for (const child of entry.children) work.local(child);
       if (entry.story === 'textbox') units = saturatingAdd(units, entry.own);
+      continuedLines += entry.continuedLines;
     }
   }
   const allowance = (storyUnits: number): number => Math.min(
     maxMisses, scaleInternalLimit(Math.max(PARAGRAPH_ACQUISITION_MISS_BUDGET, 32 * storyUnits), scale),
   );
   let limit = allowance(units);
+  const paragraphLimit = scaleInternalLimit(MAX_PARAGRAPH_SOURCE_UNITS, scale);
+  const continuationLimit = scaleInternalLimit(
+    Math.floor(CONTINUED_LINE_WORK_BUDGET + continuedLines), scale);
+  let continued = 0;
   let misses = 0;
   let exhausted = false;
   let pageStoryUnits = 0;
@@ -186,6 +211,23 @@ export function createPaginationWorkBudget(source?: LayoutSourceStore, scale = 1
         throw new LayoutInvariantError('NON_CONVERGENCE',
           `layout acquisition exceeded the operational miss budget ${limit}`);
       }
+    },
+    admitParagraph(paragraph: Readonly<{ runs: readonly object[] }>) {
+      let weight = paragraph.runs.length;
+      for (const run of paragraph.runs) {
+        const { text } = run as { text?: unknown };
+        if (typeof text === 'string') weight += text.length;
+      }
+      if (weight <= paragraphLimit) return;
+      exhausted = true;
+      throw new LayoutInvariantError('NON_CONVERGENCE',
+        `paragraph exceeds the operational length budget ${paragraphLimit}`);
+    },
+    chargeContinuedLines(lines: number) {
+      if ((continued += lines) <= continuationLimit) return;
+      exhausted = true;
+      throw new LayoutInvariantError('NON_CONVERGENCE',
+        `continued paragraphs exceeded the operational budget of ${continuationLimit} lines`);
     },
     admitPageStories(owner: string, pageIndex: number, sources: readonly (SourceRef | null)[]) {
       if (exhausted || limit === maxMisses) return;

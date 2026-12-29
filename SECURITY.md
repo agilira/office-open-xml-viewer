@@ -2,34 +2,24 @@
 
 ## Supported versions
 
-Security fixes generally target the latest stable release. Backports to older
-releases are not guaranteed. Users are encouraged to keep the library up to
-date.
+The latest release of office-viewer.
 
-## Reporting a vulnerability
+## Reporting a Vulnerability
 
-Please report security vulnerabilities privately through
-[GitHub Private Vulnerability Reporting](https://github.com/yukiyokotani/office-open-xml-viewer/security/advisories/new),
-rather than through public issues, pull requests or discussions.
+If you have discovered a vulnerability in office-viewer, please contact us at
+**security@agilira.com**, and not through public issues or pull requests.
 
-Where possible, include:
+To help us address your report effectively, please include:
 
-- The affected package and version.
-- Steps to reproduce the vulnerability.
-- A proof of concept or sample file, where applicable.
-- The potential security impact.
+- **Steps to Reproduce**: how to reproduce the issue, or a proof of concept,
+  with the file that shows it where there is one.
+- **Relevant Tools**: the version of office-viewer, the browser and its version,
+  and any tools used.
+- **Tool Output**: logs, screenshots, or any other output that supports your
+  findings.
 
-Ordinary rendering defects and performance issues without a security impact can
-be reported through public issues.
-
-## Response
-
-This project is maintained by an independent maintainer. Security reports are
-investigated and addressed on a best-effort basis. No specific response time,
-remediation deadline or service level is guaranteed.
-
-Please allow a reasonable amount of time for investigation and remediation
-before publicly disclosing a vulnerability.
+A vulnerability that is also in the original should reach its author too,
+through [its own policy](https://github.com/yukiyokotani/office-open-xml-viewer/security/policy).
 
 ## Handling untrusted documents
 

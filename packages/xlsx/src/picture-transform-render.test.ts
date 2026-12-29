@@ -46,14 +46,14 @@ describe('worksheet picture transforms', () => {
     const draw = ops.find((op) => op.name === 'drawImage');
     expect(draw?.args).toHaveLength(9);
     expect(draw?.args.slice(1, 5)).toEqual([20, 20, 120, 70]);
-    expect(draw?.args.slice(5)).toEqual([50, 22, 134, 40]);
+    expect(draw?.args.slice(5)).toEqual([50, 28, 134, 40]);
     expect(draw?.alpha).toBe(.4);
     const rotatesAt = ops.findIndex((op) => op.name === 'rotate');
     expect(ops.slice(rotatesAt - 1, rotatesAt + 3)).toEqual([
-      { name: 'translate', args: [117, 42] },
+      { name: 'translate', args: [117, 48] },
       { name: 'rotate', args: [Math.PI / 2] },
       { name: 'scale', args: [-1, -1] },
-      { name: 'translate', args: [-117, -42] },
+      { name: 'translate', args: [-117, -48] },
     ]);
 
     ops.length = 0;
@@ -88,13 +88,13 @@ describe('worksheet picture transforms', () => {
     );
     const secondDraw = ops.find((op) => op.name === 'drawImage');
     expect(secondDraw?.args.slice(1, 5)).toEqual([20, 20, 120, 70]);
-    expect(secondDraw?.args.slice(5)).toEqual([126, 28.5, 202, 60]);
+    expect(secondDraw?.args.slice(5)).toEqual([126, 37.5, 202, 60]);
     const secondRotate = ops.findIndex((op) => op.name === 'rotate');
     expect(ops.slice(secondRotate - 1, secondRotate + 3)).toEqual([
-      { name: 'translate', args: [227, 58.5] },
+      { name: 'translate', args: [227, 67.5] },
       { name: 'rotate', args: [-Math.PI / 6] },
       { name: 'scale', args: [-1, 1] },
-      { name: 'translate', args: [-227, -58.5] },
+      { name: 'translate', args: [-227, -67.5] },
     ]);
   });
 });

@@ -64,6 +64,9 @@ export function measureRows(
     // so repeated shared-string references are charged once per materialized
     // cell. Ancillary worksheet strings are covered by the exact JSON ceiling.
     ownedUtf8Bytes: rows.reduce((rowTotal, row) => row.cells.reduce((cellTotal, cell) => {
+      // Past the limit the total no longer changes, and one shared string of
+      // some megabytes may stand in every cell: stop reading it again.
+      if (cellTotal > maxOwnedUtf8Bytes) return cellTotal;
       const valueBytes = measureStructuralJson(
         cell.value,
         maxOwnedUtf8Bytes,

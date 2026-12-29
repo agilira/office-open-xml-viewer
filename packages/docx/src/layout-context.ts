@@ -320,6 +320,11 @@ export function resolveDocumentLayoutSettings(
   };
 }
 
+/** Library resource policy: a section has at most as many columns as Word's
+ * own Columns dialog gives (45). An authored count is otherwise a number of
+ * objects to allocate for every page. */
+const MAX_SECTION_COLUMNS = 45;
+
 function authoredSectionColumns(section: SectionProps): ColumnGeom[] {
   const contentWidthPt = section.pageWidth - section.marginLeft - section.marginRight;
   const columns = section.columns;
@@ -330,18 +335,19 @@ function authoredSectionColumns(section: SectionProps): ColumnGeom[] {
   if (!columns.equalWidth && columns.cols.length > 0) {
     const result: ColumnGeom[] = [];
     let xPt = section.marginLeft;
-    for (const column of columns.cols) {
+    for (const column of columns.cols.slice(0, MAX_SECTION_COLUMNS)) {
       result.push({ xPt, wPt: Math.max(1, column.widthPt) });
       xPt += column.widthPt + column.spacePt;
     }
     return result;
   }
 
+  const count = Math.min(columns.count, MAX_SECTION_COLUMNS);
   const widthPt = Math.max(
     1,
-    (contentWidthPt - (columns.count - 1) * columns.spacePt) / columns.count,
+    (contentWidthPt - (count - 1) * columns.spacePt) / count,
   );
-  return Array.from({ length: columns.count }, (_, index) => ({
+  return Array.from({ length: count }, (_, index) => ({
     xPt: section.marginLeft + index * (widthPt + columns.spacePt),
     wPt: widthPt,
   }));

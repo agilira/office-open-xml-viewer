@@ -1,4 +1,4 @@
-# Contributing
+# Contributing to office-viewer
 
 This document describes how the project is maintained and how to contribute.
 Report security vulnerabilities privately as described in
@@ -13,41 +13,11 @@ editing or other goals outside this project's scope are welcome.
 
 ## Maintenance
 
-- **Maintainer.** The project has a single maintainer, who makes decisions about
-  architecture, scope and which contributions are accepted. External
-  contributions are welcome, but there are currently no plans to appoint
-  additional maintainers.
-- **Outlook.** As of December 2026, the maintainer intends to continue
-  maintaining the project over the next one to two years unless something
-  unforeseen happens. This is not a guarantee. The primary constraint on
-  continued maintenance is the cost of AI coding agents.
-- **Support.** Maintenance is carried out on a best-effort basis. No response,
-  review, fix or release is guaranteed within a specific timeframe.
-- **API stability.** The library is currently pre-1.0, and minor releases may
-  introduce breaking changes. The maintainer intends to review the public API in
-  early 2027, define its stable surface and consider releasing 1.0. API
-  stability and format coverage are separate concerns; a 1.0 release would not
-  imply complete format coverage.
-- **License.** The library will remain publicly available under the
-  [MIT license](LICENSE), even if active maintenance ends. Contributions are
-  accepted under the same license.
-- **Sponsorship.** Sponsorship, where accepted, is voluntary support for the
-  project. It does not entitle sponsors to priority handling, paid support,
-  contractual obligations or maintenance guarantees. If maintenance ends,
-  sponsorship for its maintenance will also end.
-- **Continuity.** There is no formal succession plan. Anyone remains free to
-  fork, modify, redistribute and independently maintain the library under the
-  terms of the MIT license.
-
-Based on the maintainer's experience, modern AI coding agents are already
-capable of making substantial changes to this codebase. The source code, its
-comments, the [workflow documents](docs/README.md) and the
-[public specimen corpus](tests/corpus/README.md) are intended to make
-independent maintenance practical.
-
-The corpus is being expanded to systematically capture as many relevant XML
-patterns as possible, allowing third parties to independently verify their
-changes and detect regressions. It does not yet cover every behavior.
+office-viewer is AGILira's fork of
+[office-open-xml-viewer](https://github.com/yukiyokotani/office-open-xml-viewer),
+kept for Ringil. A defect that is also in the original is best reported there,
+where everyone gets the fix; what is only here, in an issue of this repository.
+Contributions are accepted under the [MIT license](LICENSE).
 
 ## Reporting a rendering problem
 

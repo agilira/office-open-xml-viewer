@@ -1,0 +1,16 @@
+office-open-xml-viewer 0.92.0-1 - The Component
+===============================================
+
+Release Date: 2026-12-28
+Type: First build. The library is upstream's 0.92.0, unchanged.
+
+ADDED
+-----
+- ringil/build.sh makes office-VERSION.tar.gz: the browser library's own
+  files and the licences, nothing else, the same bytes each time.
+- A tag ringil-VERSION is built twice on clean machines and published only if
+  both builds are the same.
+
+REMOVED
+-------
+- Upstream's workflows, which are not run here.

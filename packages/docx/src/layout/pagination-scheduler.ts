@@ -44,9 +44,9 @@ export interface PaginationSchedulerOptions {
   readonly onProgress?: (committedPages: number) => void;
 }
 
-const DEFAULT_SLICE_MS = 16;
+export const DEFAULT_SLICE_MS = 16;
 
-function defaultClock(): number {
+export function defaultClock(): number {
   const performanceNow = (globalThis as { performance?: { now?: () => number } })
     .performance?.now;
   return performanceNow ? performanceNow.call(globalThis.performance) : Date.now();
@@ -60,7 +60,7 @@ function defaultClock(): number {
  * a message task is dispatched on the next turn without clamping. Workers have
  * `MessageChannel` too, so both threads take this path.
  */
-function defaultYieldToHost(): Promise<void> {
+export function defaultYieldToHost(): Promise<void> {
   const channelConstructor = (globalThis as { MessageChannel?: typeof MessageChannel })
     .MessageChannel;
   if (!channelConstructor) return new Promise((resolve) => { setTimeout(resolve, 0); });

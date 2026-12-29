@@ -9584,6 +9584,7 @@ export function acquireParagraphResult(
     : cache!.get(paragraph, cacheKey) as AcquiredParagraphResult | undefined;
   if (cached) return cached;
   cache?.noteMiss();
+  cache?.workBudget.admitParagraph(paragraph);
   // Only a miss of the document's own cache asks the realm's, and it is
   // charged as a measurement: the work limits see the same document whether or
   // not another one measured the paragraph before.
@@ -9890,6 +9891,7 @@ export function acquireParagraphResult(
           placement: Object.freeze({ ...result.measured.placement }),
         });
     const acquired = Object.freeze({ measured: immutableMeasured, layout: result.layout });
+    if (continuation) cache?.workBudget.chargeContinuedLines(acquired.layout.lines.length);
     if (cacheKey !== undefined) cache!.set(paragraph, cacheKey, acquired);
     if (reusableLineKey !== undefined && !lineTemplate && !immutableMeasured.markOnly) {
       cache!.setLineBreaking(paragraph, reusableLineKey, immutableMeasured);

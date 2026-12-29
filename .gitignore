@@ -97,3 +97,6 @@ TODO.md
 
 # Unicode bidi conformance fixtures (downloaded by the conformance test)
 packages/core/src/text/bidi/__fixtures__/
+
+# private
+.audit/

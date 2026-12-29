@@ -10,6 +10,7 @@ import {
   HARD_MAX_XLSX_WORKSHEET_CELL_CONTENT_UTF8_BYTES as XLSX_MAX_MATERIALIZED_OWNED_UTF8_BYTES,
   HARD_MAX_XLSX_WORKSHEET_ROWS as XLSX_MAX_MATERIALIZED_ROWS,
 } from '@silurus/ooxml-core/worker';
+import { DEFAULT_XLSX_WORKSHEET_POLICY } from './internal/worksheet-policy.js';
 import type { Row, Worksheet } from './types.js';
 import {
   XLSX_MAX_MATERIALIZED_JSON_BYTES,
@@ -110,6 +111,18 @@ describe('worksheet retained resource measurements', () => {
     expect(measureRows(rows).ownedUtf8Bytes).toBe(
       one + withoutFormula + utf8Bytes('error') + utf8Bytes('#VALUE!'),
     );
+  });
+
+  it('reads no cell after the string limit is passed', () => {
+    let reads = 0;
+    const cell = row({ type: 'text', text: 'x'.repeat(100) }).cells[0];
+    const cells = Array.from({ length: 1_000 }, () => ({
+      ...cell, get value() { reads += 1; return cell.value; },
+    }));
+    const { worksheet } = DEFAULT_XLSX_WORKSHEET_POLICY;
+    const policy = { ...DEFAULT_XLSX_WORKSHEET_POLICY, worksheet: { ...worksheet, maxOwnedUtf8Bytes: 250 } };
+    expect(measureRows([{ ...row({ type: 'empty' }), cells }], policy).ownedUtf8Bytes).toBe(251);
+    expect(reads).toBe(3);
   });
 
   it('counts monolithic JSON exactly without JSON.stringify', () => {

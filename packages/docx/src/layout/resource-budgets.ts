@@ -7,6 +7,44 @@ export function bodyLayoutPageLimit(scale: number): number {
   return scaleInternalLimit(MAX_BODY_LAYOUT_PAGES, scale);
 }
 
+/** Library resource policy: the top-level paragraphs and tables of one body.
+ * An empty paragraph takes a few bytes of a compressed file and kilobytes once
+ * read, so the limit is checked while they arrive, before layout begins. */
+export const MAX_BODY_BLOCKS = 100_000;
+
+/** Tables inside a cell of another, over the whole body. Each keeps a layout of
+ * its own; nine levels of three each are thirty thousand in 12 KB. */
+export const MAX_NESTED_TABLES = 5_000;
+
+type BudgetedBlock = Readonly<{ type?: unknown; rows?: readonly Readonly<{
+  cells: readonly Readonly<{ content?: readonly unknown[] }>[];
+}>[] }>;
+
+/** The two limits above, over the units of one body as they arrive. */
+export function createBodyBlockBudget(scale = 1): (blocks: readonly unknown[]) => void {
+  const maxBlocks = scaleInternalLimit(MAX_BODY_BLOCKS, scale);
+  const maxNested = scaleInternalLimit(MAX_NESTED_TABLES, scale);
+  let blockCount = 0;
+  let nested = 0;
+  return (blocks) => {
+    blockCount += blocks.length;
+    if (blockCount > maxBlocks) throw new Error(`Body block budget exceeded (${maxBlocks} blocks)`);
+    const pending = blocks.filter((block) => (block as BudgetedBlock).type === 'table') as BudgetedBlock[];
+    while (pending.length > 0) {
+      for (const row of pending.pop()!.rows ?? []) {
+        for (const cell of row.cells) {
+          for (const block of cell.content ?? []) {
+            if ((block as BudgetedBlock).type !== 'table') continue;
+            nested += 1;
+            if (nested > maxNested) throw new Error(`Nested table budget exceeded (${maxNested} tables)`);
+            pending.push(block as BudgetedBlock);
+          }
+        }
+      }
+    }
+  };
+}
+
 /** Full-note acquisition needs a bound independent of point advance: zero-
  * height paragraphs can contain arbitrarily many source nodes. One million
  * source units is a library resource ceiling for continuation-enabled footnotes
@@ -129,4 +167,33 @@ export function createParagraphAnchorReferenceWorkBudget(
     // Never refund attempted work, including on failed acquisition.
     remaining -= work;
   } });
+}
+
+/** Library resource policy for one table grid. `w:gridSpan`, `w:gridBefore`
+ * and `w:gridAfter` are bare numbers, and layout allocates the columns they
+ * name in each row. Word makes no table of more than 63 columns; the ceiling
+ * leaves room for other producers. */
+export const MAX_TABLE_GRID_COLUMNS = 1_024;
+export const MAX_TABLE_GRID_CELLS = 8_000_000;
+
+export function assertTableGridBudget(
+  table: Readonly<{ rows: readonly Readonly<{
+    gridBefore?: number | null;
+    gridAfter?: number | null;
+    cells: readonly Readonly<{ colSpan: number }>[];
+  }>[]; colWidths?: readonly unknown[] }>,
+  requiredColumnCount: number,
+): void {
+  let columns = Math.max(requiredColumnCount, table.colWidths?.length ?? 0);
+  for (const row of table.rows) {
+    let count = Math.max(0, row.gridBefore ?? 0) + Math.max(0, row.gridAfter ?? 0);
+    for (const cell of row.cells) count += Math.max(1, cell.colSpan || 1);
+    columns = Math.max(columns, count);
+  }
+  if (columns > MAX_TABLE_GRID_COLUMNS) {
+    throw new Error(`Table grid budget exceeded (${MAX_TABLE_GRID_COLUMNS} columns)`);
+  }
+  if (columns * table.rows.length > MAX_TABLE_GRID_CELLS) {
+    throw new Error(`Table grid budget exceeded (${MAX_TABLE_GRID_CELLS} cells)`);
+  }
 }

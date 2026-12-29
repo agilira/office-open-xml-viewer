@@ -9,6 +9,7 @@
 // is bounded by count while fetch/decode work is bounded to two concurrent
 // operations per document.
 
+import { assertSvgBlobComplexity } from './svg-complexity.js';
 import { getCachedBitmapByPath } from './bitmap-image-by-path.js';
 import { withDecodedImageSlot } from './decode-gate.js';
 import type { SvgBlobDecoder } from './svg-raster.js';
@@ -80,6 +81,7 @@ export function getCachedSvgImageByPath(
       throw new Error('SVG decode was superseded before it started');
     }
     const blob = await fetchImage(svgImagePath, 'image/svg+xml');
+    await assertSvgBlobComplexity(blob);
     const url = URL.createObjectURL(blob);
     try {
       const image = new Image();

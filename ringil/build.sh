@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Ringil's office component: ringil/build.sh VERSION OUT
+# Builds office-viewer's archive: ringil/build.sh VERSION OUT
 # Wants Rust with wasm32-unknown-unknown, wasm-pack, Node and pnpm.
 set -euo pipefail
 version=$1

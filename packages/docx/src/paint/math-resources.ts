@@ -1,4 +1,7 @@
 import { mathToMathML, rasterizeMathSvg } from '@silurus/ooxml-core';
+import {
+  DEFAULT_SLICE_MS, defaultClock, defaultYieldToHost,
+} from '../layout/pagination-scheduler.js';
 import type {
   MathLayoutResource,
   MathOccurrence,
@@ -47,7 +50,14 @@ export async function prepareMathResources(
     checkpoint?.();
     return { ...record, broken: await draw(broken, display) };
   };
+  // The conversions await promises only, which never lets the page paint or take
+  // input: some thousand equations would hold it for seconds.
+  let sliceStart = defaultClock();
   for (const occurrence of occurrences) {
+    if (defaultClock() - sliceStart >= DEFAULT_SLICE_MS) {
+      await defaultYieldToHost();
+      sliceStart = defaultClock();
+    }
     if (seen.has(occurrence.resourceKey)) {
       throw new Error(`Duplicate math occurrence: ${occurrence.resourceKey}`);
     }

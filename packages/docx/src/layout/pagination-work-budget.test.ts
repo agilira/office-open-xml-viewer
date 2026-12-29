@@ -3,7 +3,10 @@ import { layoutSourceStore } from '../layout-source-model-adapter.js';
 import { noteContinuationModel } from '../testing/note-continuation-model.js';
 import { createLayoutBlockRepository, type LayoutStoryBlock, type LayoutParagraphBlock, type LayoutTableBlock } from './layout-source-store.js';
 import type { SourceRef } from './types.js';
-import { createPaginationWorkBudget, MAX_PAGINATION_ACQUISITION_MISSES } from './pagination-work-budget.js';
+import {
+  CONTINUED_LINE_WORK_BUDGET, createPaginationWorkBudget,
+  MAX_PAGINATION_ACQUISITION_MISSES, MAX_PARAGRAPH_SOURCE_UNITS,
+} from './pagination-work-budget.js';
 
 const ref = (storyInstance: string, story: SourceRef['story'] = 'textbox'): SourceRef => ({ story, storyInstance, path: [] });
 const p = (...textBoxInputs: object[]): LayoutParagraphBlock => ({ type: 'paragraph',
@@ -108,5 +111,31 @@ describe('pagination source work attribution', () => {
     const capped = createPaginationWorkBudget(branching);
     capped.admitPageStories('owner', 0, [header]);
     expect(capped.limit).toBe(MAX_PAGINATION_ACQUISITION_MISSES);
+  });
+});
+
+describe('paragraph work', () => {
+  const text = (length: number) => ({ runs: [{ type: 'text', text: 'x'.repeat(length) }] });
+
+  it('refuses one paragraph past the length limit before it is measured', () => {
+    const budget = createPaginationWorkBudget();
+    expect(() => budget.admitParagraph(text(MAX_PARAGRAPH_SOURCE_UNITS - 1))).not.toThrow();
+    expect(() => budget.admitParagraph(text(MAX_PARAGRAPH_SOURCE_UNITS))).toThrow('length budget');
+    expect(() => createPaginationWorkBudget(undefined, 2)
+      .admitParagraph(text(MAX_PARAGRAPH_SOURCE_UNITS))).not.toThrow();
+  });
+
+  it('bounds the lines of continued paragraphs over the whole execution', () => {
+    const budget = createPaginationWorkBudget();
+    budget.chargeContinuedLines(CONTINUED_LINE_WORK_BUDGET);
+    expect(() => budget.chargeContinuedLines(1)).toThrow('continued paragraphs');
+  });
+
+  it('gives a long document lines in proportion to its text', () => {
+    const budget = createPaginationWorkBudget(fixture([{ source: header, body: [] }], {
+      body: [{ type: 'paragraph', runs: Array(2_000).fill({ type: 'text', text: 'x'.repeat(20) }) } as unknown as LayoutStoryBlock],
+    }));
+    expect(() => budget.chargeContinuedLines(CONTINUED_LINE_WORK_BUDGET + 3_999)).not.toThrow();
+    expect(() => budget.chargeContinuedLines(2)).toThrow('continued paragraphs');
   });
 });

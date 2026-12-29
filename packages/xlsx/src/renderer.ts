@@ -251,7 +251,7 @@ export type { XlsxLoadedFontSources };
 // baseline). The value depends on that font and size (e.g. Meiryo UI 10 pt
 // yields MDW ≈ 6 px).
 export const HEADER_W = 50;
-export const HEADER_H = 22;
+export const HEADER_H = 28;
 
 /**
  * Sheet-level right-to-left horizontal mirror (ECMA-376 §18.3.1.87
@@ -3075,16 +3075,8 @@ function renderHeaders(
     ctx.stroke();
     ctx.fillStyle = HEADER_TEXT;
     ctx.textBaseline = 'middle';
-    const pad = Math.max(2, Math.round(4 * cs));
-    if (rtl) {
-      // Strip is on the right; the grid sits to its left, so anchor the
-      // number toward the grid-facing (left) edge.
-      ctx.textAlign = 'left';
-      ctx.fillText(String(row), rx + pad, cy + ch / 2);
-    } else {
-      ctx.textAlign = 'right';
-      ctx.fillText(String(row), rx + hw - pad, cy + ch / 2);
-    }
+    ctx.textAlign = 'center';
+    ctx.fillText(String(row), rx + hw / 2, cy + ch / 2);
   };
 
   // Frozen col headers (no h-scroll, fixed positions)

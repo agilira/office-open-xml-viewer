@@ -176,7 +176,7 @@ describe('XlsxViewer worker-mode stale-frame drop (C4 commit 3)', () => {
         const rect = v.getCellViewportRect('C10');
         expect(rect?.y).toBe((initial?.y ?? 0) - start);
         expect(rect?.x).toBe((initial?.x ?? 0) + (scroll === 'logical' ? 1 : -1) * start / 2);
-        expect(v.getCellViewportRect('A1')?.y).toBe(22); // frozen row stays fixed.
+        expect(v.getCellViewportRect('A1')?.y).toBe(28); // frozen row stays fixed.
         // Selection geometry follows the displayed frame, rather than the newer scrollbar.
         const cutout = (canvas.parentElement as unknown as FakeEl)
           .querySelector('[data-xlsx-active-cell-cutout]');
@@ -347,7 +347,7 @@ describe('XlsxViewer worker-mode stale-frame drop (C4 commit 3)', () => {
       inflight[0].resolve(fakeBitmap());
       await first;
       await settle();
-      expect(v.getCellViewportRect('C10')?.y).toBe(202);
+      expect(v.getCellViewportRect('C10')?.y).toBe(208);
       vi.stubGlobal('WheelEvent', { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 });
       for (let step = 0; step < 5; step++) {
         if (scroll === 'native') {
@@ -363,8 +363,8 @@ describe('XlsxViewer worker-mode stale-frame drop (C4 commit 3)', () => {
       flushFrame();
       inflight[1].resolve(fakeBitmap());
       await settle();
-      expect(v.getCellViewportRect('C10')?.y).toBe(102);
-      expect(annotationY).toBe(102);
+      expect(v.getCellViewportRect('C10')?.y).toBe(108);
+      expect(annotationY).toBe(108);
       // One coalesced notification for the landed frame, none for idle frames.
       expect(calls).toBe(scrollCalls + 1);
       flushFrame();
