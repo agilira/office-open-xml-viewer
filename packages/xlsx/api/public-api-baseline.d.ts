@@ -2355,6 +2355,8 @@ export interface SlicerAnchor {
     caption: string;
     items: SlicerItem[];
     style?: SlicerStyle;
+    columnCount?: number;
+    rowHeight?: number;
 }
 export interface SlicerElementStyle {
     fontColor?: string;

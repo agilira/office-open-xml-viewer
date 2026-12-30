@@ -416,6 +416,10 @@ export interface SlicerAnchor {
   items: SlicerItem[];
   /** Resolved custom slicer style. Absent means use the built-in fallback. */
   style?: SlicerStyle;
+  /** Columns the items are laid out in, row by row. Absent means one. */
+  columnCount?: number;
+  /** Height of an item in EMU. Absent means the renderer's own. */
+  rowHeight?: number;
 }
 
 export interface SlicerItem {

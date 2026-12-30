@@ -121,6 +121,7 @@ function record(chart: ChartModel, rect = { x: 0, y: 0, w: 480, h: 300 }) {
   const segments: Segment[] = [];
   const boxes: Box[] = [];
   const order: string[] = [];
+  const texts: { text: string; x: number; y: number }[] = [];
   let from = { x: 0, y: 0 };
   let pending: Omit<Slice, 'fill'> | null = null;
   const state: Record<string, unknown> = {
@@ -139,6 +140,9 @@ function record(chart: ChartModel, rect = { x: 0, y: 0, w: 480, h: 300 }) {
       order.push('slice');
     },
     fillRect: (x, y, w, h) => { boxes.push({ x, y, w, h, fill: String(state.fillStyle) }); },
+    fillText: (...args: unknown[]) => {
+      texts.push({ text: String(args[0]), x: Number(args[1]), y: Number(args[2]) });
+    },
     measureText: () => ({ width: 10 }),
     getLineDash: () => [],
   };
@@ -147,7 +151,7 @@ function record(chart: ChartModel, rect = { x: 0, y: 0, w: 480, h: 300 }) {
     set: (target, key: string, value) => { target[key] = value; return true; },
   }) as unknown as CanvasRenderingContext2D;
   renderChart(ctx, chart, rect, 1);
-  return { slices, segments, boxes, order };
+  return { slices, segments, boxes, order, texts };
 }
 
 const ofPieChart = (over: Partial<ChartOfPie>, model: Partial<ChartModel> = {}): ChartModel => ({
@@ -257,5 +261,78 @@ describe('pie-of-pie geometry (PowerPoint control exports)', () => {
     const { slices, segments } = record(ofPieChart({ splitPos: 5 }));
     const main = slices[0]!;
     for (const segment of segments) expect(segment.x1).toBeGreaterThanOrEqual(main.cx);
+  });
+});
+
+describe('pie-of-pie data labels', () => {
+  const labels = { showVal: false, showCatName: false, showSerName: false, showPercent: true };
+  const labelled = (over: Partial<ChartOfPie>, series: object = {}, model: Partial<ChartModel> = {}): ChartModel =>
+    ofPieChart(over, {
+      series: [{ name: 'S', color: null, values: [40, 25, 15, 12, 8], ...series }], ...model,
+    } as Partial<ChartModel>);
+  const drawn = (chart: ChartModel): string[] => record(chart).texts.map(({ text }) => text);
+
+  it.each(['pie', 'bar'] as const)('labels every point of a %s and the aggregate with its share of the whole', type => {
+    expect(drawn(labelled({ type }, { seriesDataLabels: { ...labels, position: 'ctr' } })))
+      .toEqual(['40%', '25%', '15%', '20%', '12%', '8%']);
+  });
+
+  it('names the aggregate slice Other and keeps the names of the points', () => {
+    expect(drawn(labelled({}, {
+      seriesDataLabels: { ...labels, showCatName: true, showPercent: false, position: 'bestFit' },
+    })).sort()).toEqual(['A', 'B', 'C', 'D', 'E', 'Other']);
+  });
+
+  it('places the labels on their own plot', () => {
+    const { slices, texts } = record(labelled({}, { seriesDataLabels: { ...labels, position: 'ctr' } }));
+    texts.forEach(({ x, y }, index) => {
+      const slice = slices[index]!;
+      const middle = (slice.start + slice.end) / 2;
+      expect(x).toBeCloseTo(slice.cx + Math.cos(middle) * slice.r / 2);
+      expect(Math.abs(y - (slice.cy + Math.sin(middle) * slice.r / 2))).toBeLessThan(2);
+    });
+    const bar = record(labelled({ type: 'bar' }, { seriesDataLabels: { ...labels, position: 'bestFit' } }));
+    bar.texts.slice(4).forEach(({ x, y }, index) => {
+      const box = bar.boxes[index]!;
+      expect(x).toBeCloseTo(box.x + box.w / 2);
+      expect(y).toBeGreaterThan(box.y);
+      expect(y).toBeLessThan(box.y + box.h);
+    });
+  });
+
+  it('keeps the outside labels of the two pies on their side of the gap', () => {
+    const { slices, texts } = record(labelled({}, { seriesDataLabels: { ...labels, position: 'bestFit' } }));
+    const between = (slices[0]!.cx + slices[0]!.r + slices[4]!.cx - slices[4]!.r) / 2;
+    expect(texts).toHaveLength(6);
+    texts.forEach(({ x }, index) => expect(x < between).toBe(index < 4));
+  });
+
+  it('gives a label of its own to the point after the last one, the aggregate', () => {
+    expect(drawn(labelled({}, {
+      seriesDataLabels: { ...labels, position: 'ctr' },
+      dataLabelOverrides: [{ idx: 5, text: 'Rest' }, { idx: 1, text: '', deleted: true }],
+    }))).toEqual(['40%', '15%', 'Rest', '12%', '8%']);
+  });
+
+  it('keeps the own label and paint of the aggregate when source rows are hidden', () => {
+    const { texts, slices } = record(labelled({}, {
+      seriesDataLabels: { ...labels, position: 'ctr' },
+      dataLabelOverrides: [{ idx: 5, text: 'Rest' }],
+      dataPointOverrides: [{ idx: 5, color: '123456' }],
+    }, {
+      plotVisibleOnly: true, categorySourceHidden: [false, true, false, false, false], subtotalIndices: [],
+    }));
+    expect(texts.map(({ text }) => text)).toEqual(['53%', '20%', 'Rest', '16%', '11%']);
+    expect(slices.map(({ fill }) => fill === '#123456')).toEqual([false, false, true, false, false]);
+  });
+
+  it('gives the aggregate a legend key like the points', () => {
+    const { boxes } = record(labelled({}, { seriesDataLabels: { ...labels, showLegendKey: true, position: 'ctr' } }));
+    expect(boxes).toHaveLength(6);
+  });
+
+  it('draws no label that the file does not ask for', () => {
+    expect(drawn(labelled({}))).toEqual([]);
+    expect(drawn(labelled({}, {}, { showDataLabels: true }))).toEqual(['40%', '25%', '15%', '20%', '12%', '8%']);
   });
 });

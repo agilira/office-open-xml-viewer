@@ -128,6 +128,9 @@ pub(crate) fn load_all_slicer_caches(
     out
 }
 
+/// The most columns that a slicer has (MS-XLSX CT_Slicer@columnCount).
+const MAX_SLICER_COLUMNS: u32 = 20_000;
+
 /// Slicer definition (`xl/slicers/slicerN.xml`): maps each graphicFrame name
 /// on the sheet to its display caption and the slicerCache it's backed by.
 #[derive(Default)]
@@ -135,6 +138,8 @@ pub(crate) struct SlicerDef {
     caption: String,
     cache: String,
     style: String,
+    column_count: u32,
+    row_height: Option<i64>,
 }
 
 pub(crate) fn parse_slicers_xml(xml: &str) -> HashMap<String, SlicerDef> {
@@ -150,6 +155,17 @@ pub(crate) fn parse_slicers_xml(xml: &str) -> HashMap<String, SlicerDef> {
         let caption = xstring_attr(slicer, "caption").unwrap_or_default();
         let cache = xstring_attr(slicer, "cache").unwrap_or_default();
         let style = xstring_attr(slicer, "style").unwrap_or_default();
+        // MS-XLSX CT_Slicer: columnCount is 1 to 20000, 1 when absent;
+        // rowHeight is in EMU.
+        let column_count = slicer
+            .attribute("columnCount")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .unwrap_or(1)
+            .clamp(1, MAX_SLICER_COLUMNS);
+        let row_height = slicer
+            .attribute("rowHeight")
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .filter(|height| *height > 0);
         if !name.is_empty() {
             out.insert(
                 name,
@@ -157,6 +173,8 @@ pub(crate) fn parse_slicers_xml(xml: &str) -> HashMap<String, SlicerDef> {
                     caption,
                     cache,
                     style,
+                    column_count,
+                    row_height,
                 },
             );
         }
@@ -381,6 +399,8 @@ pub(crate) fn parse_slicer_anchors(
             caption,
             items,
             style: slicer_styles.get(&slicer_def.style).cloned(),
+            column_count: slicer_def.column_count.max(1),
+            row_height: slicer_def.row_height,
         });
     }
     out
@@ -597,9 +617,37 @@ mod hidden_tests {
                 caption: "Region".to_string(),
                 cache: "Slicer_Region".to_string(),
                 style: String::new(),
+                column_count: 4,
+                row_height: Some(225_425),
             },
         );
         m
+    }
+
+    #[test]
+    fn slicer_columns_and_row_height_are_read_and_bounded() {
+        let read = |attrs: &str| {
+            let xml = format!(r#"<slicers><slicer name="S" cache="C" {attrs}/></slicers>"#);
+            let defs = parse_slicers_xml(&xml);
+            (defs["S"].column_count, defs["S"].row_height)
+        };
+        assert_eq!(
+            read(r#"columnCount="4" rowHeight="225425""#),
+            (4, Some(225_425))
+        );
+        assert_eq!(read(""), (1, None));
+        assert_eq!(read(r#"columnCount="0" rowHeight="0""#), (1, None));
+        assert_eq!(read(r#"columnCount="x" rowHeight="-5""#), (1, None));
+        assert_eq!(read(r#"columnCount="4294967295""#), (20_000, None));
+
+        let out = parse_slicer_anchors(
+            &drawing_xml(""),
+            &slicer_defs(),
+            &HashMap::new(),
+            &PivotCacheFields::default(),
+            &HashMap::new(),
+        );
+        assert_eq!((out[0].column_count, out[0].row_height), (4, Some(225_425)));
     }
 
     #[test]

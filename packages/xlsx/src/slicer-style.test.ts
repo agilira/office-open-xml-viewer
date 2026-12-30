@@ -123,3 +123,46 @@ describe('slicer text and font sources', () => {
     for (const font of fonts) expect(font).toMatch(/px "Arial", sans-serif, "Noto Sans"/u);
   });
 });
+
+describe('slicer item grid', () => {
+  const buttons = (count: number, grid?: { columnCount?: number; rowHeight?: number }, w = 408, h = 110, cs = 1) => {
+    const rects: number[][] = [];
+    const state: Record<string, unknown> = { font: '10px sans-serif' };
+    const ctx = new Proxy(state, {
+      get(_target, prop: string) {
+        if (prop in state) return state[prop];
+        if (prop === 'measureText') return (text: string) => ({ width: text.length * 7 });
+        if (prop === 'fillRect') return (...rect: number[]) => rects.push(rect);
+        return () => undefined;
+      },
+      set(_target, prop: string, value) { state[prop] = value; return true; },
+    }) as unknown as CanvasRenderingContext2D;
+    const items = Array.from({ length: count }, (_, i) => ({ name: `Item ${i}`, selected: true }));
+    drawSlicerFrame(ctx, 'Region', items, 0, 0, w, h, cs, undefined, undefined, grid);
+    return rects.slice(2); // after the frame and the header
+  };
+
+  it('lays the items out row by row in the authored columns and row height', () => {
+    const rects = buttons(12, { columnCount: 4, rowHeight: 225_425 });
+    expect(rects).toHaveLength(12);
+    expect([...new Set(rects.map(([x]) => x))]).toEqual([4, 104.5, 205, 305.5]);
+    expect(new Set(rects.map(([, y]) => y)).size).toBe(3);
+    for (const [, , w, h] of rects) {
+      expect(w).toBeCloseTo(98.5);
+      expect(h).toBeCloseTo(225_425 / 9525);
+    }
+  });
+
+  it('keeps one column of its own row height without authored values', () => {
+    const rects = buttons(12);
+    expect(rects).toHaveLength(4);
+    for (const [x, , w, h] of rects) expect([x, w, h]).toEqual([4, 400, 18]);
+  });
+
+  it('bounds the columns by the items and by the room', () => {
+    expect(buttons(2, { columnCount: 20_000 }).map(([, , w]) => w)).toEqual([199, 199]);
+    const many = buttons(50_000, { columnCount: 20_000, rowHeight: 1 });
+    expect(many.length).toBeLessThan(400);
+    for (const [, , w, h] of many) expect(Math.min(w, h)).toBeGreaterThanOrEqual(8);
+  });
+});

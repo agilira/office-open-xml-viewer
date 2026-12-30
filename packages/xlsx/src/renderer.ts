@@ -5695,7 +5695,7 @@ function renderSlicers(
     ctx.rect(clipX, scrollAreaY, scrollAreaW, scrollAreaH);
     ctx.clip();
 
-    drawSlicerFrame(ctx, anchor.caption, anchor.items, x, y, w, h, cs, anchor.style, cjkFallback);
+    drawSlicerFrame(ctx, anchor.caption, anchor.items, x, y, w, h, cs, anchor.style, cjkFallback, anchor);
 
     ctx.restore();
   }
@@ -5712,6 +5712,7 @@ export function drawSlicerFrame(
   cs: number,
   style?: SlicerStyle,
   cjkFallback?: CjkLang,
+  grid?: { columnCount?: number; rowHeight?: number },
 ): void {
   const custom = style != null;
   // Outer frame. For a custom style, an absent border/fill contributes no
@@ -5754,16 +5755,29 @@ export function drawSlicerFrame(
 
   // Prefer Excel's rough row height (~20 sheet-px) but compress if the
   // slicer is shallow so at least the first items fit.
-  const preferredItemH = Math.max(18 * cs, 16);
-  const maxVisibleByH = Math.max(1, Math.floor((listH + gap) / (preferredItemH + gap)));
-  const visible = Math.min(items.length, maxVisibleByH);
-  const itemH = Math.min(preferredItemH, (listH - gap * (visible - 1)) / visible);
+  // The file may state the height of a row and lay the items out in columns
+  // (MS-XLSX CT_Slicer), filled row by row. A button takes at least 8 sheet px
+  // each way, less than a line of its text, so that a file cannot ask for
+  // thousands that nobody can read.
+  const leastItem = 8 * cs;
+  const preferredItemH = grid?.rowHeight
+    ? Math.max(leastItem, grid.rowHeight / EMU_PER_PX * cs)
+    : Math.max(18 * cs, 16);
+  const columns = Math.max(1, Math.min(
+    Math.floor(grid?.columnCount ?? 1), items.length, Math.floor((listW + gap) / (gap + leastItem)),
+  ));
+  const itemW = (listW - gap * (columns - 1)) / columns;
+  const maxRowsByH = Math.max(1, Math.floor((listH + gap) / (preferredItemH + gap)));
+  const rows = Math.min(Math.ceil(items.length / columns), maxRowsByH);
+  const visible = Math.min(items.length, rows * columns);
+  const itemH = Math.min(preferredItemH, (listH - gap * (rows - 1)) / rows);
   if (itemH <= 0) return;
 
   const itemPad = 8 * cs;
   for (let i = 0; i < visible; i++) {
     const item = items[i];
-    const iy = listY + i * (itemH + gap);
+    const ix = listX + (i % columns) * (itemW + gap);
+    const iy = listY + Math.floor(i / columns) * (itemH + gap);
     const selected = item.selected;
     const itemStyle = selected
       ? style?.selectedItemWithData
@@ -5775,7 +5789,7 @@ export function drawSlicerFrame(
       : (selected ? SLICER_ITEM_SEL_BD : SLICER_ITEM_OFF_BD);
     ctx.fillStyle = fill;
     if (custom) {
-      roundedRectPath(ctx, listX, iy, listW, itemH, Math.min(4 * cs, itemH / 4));
+      roundedRectPath(ctx, ix, iy, itemW, itemH, Math.min(4 * cs, itemH / 4));
       ctx.fill();
       if (border) {
         ctx.strokeStyle = border;
@@ -5783,18 +5797,18 @@ export function drawSlicerFrame(
         ctx.stroke();
       }
     } else {
-      ctx.fillRect(listX, iy, listW, itemH);
+      ctx.fillRect(ix, iy, itemW, itemH);
       if (border) {
         ctx.strokeStyle = border;
         ctx.lineWidth = 1;
-        ctx.strokeRect(listX + 0.5, iy + 0.5, listW - 1, itemH - 1);
+        ctx.strokeRect(ix + 0.5, iy + 0.5, itemW - 1, itemH - 1);
       }
     }
     ctx.font = slicerFont(ctx, itemStyle, SLICER_ITEM_FONT, cs, item.name, cjkFallback);
     const itemPaint = slicerSymbolPaint(ctx, itemStyle, SLICER_ITEM_FONT, cs, item.name);
     ctx.fillStyle = itemStyle?.fontColor ??
       (selected ? SLICER_ITEM_SEL_FG : SLICER_ITEM_OFF_FG);
-    drawClippedText(ctx, item.name, listX + itemPad, iy + itemH / 2 + 1, listW - 2 * itemPad, itemPaint);
+    drawClippedText(ctx, item.name, ix + itemPad, iy + itemH / 2 + 1, itemW - 2 * itemPad, itemPaint);
   }
 }
 

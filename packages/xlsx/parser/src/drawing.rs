@@ -617,6 +617,62 @@ fn parse_xlsx_drawingml_fill(
     }
 }
 
+/// A group's fill is written out again for each shape that takes it, so a file
+/// could multiply a long one by many shapes. Past this many stops, or bytes of
+/// a name, the shapes take its one representative color. Library resource
+/// policy: Office's dialog stops at 10 stops, and its longest name has 10 bytes.
+const MAX_GROUP_FILL_STOPS: usize = 32;
+const MAX_GROUP_FILL_NAME_BYTES: usize = 32;
+
+/// What `<a:grpFill/>` stands for in a group. `None` when no group around the
+/// shape states a fill that is read here (a picture is not), so that the
+/// shape's style decides; `Some(None)` is an authored `noFill`.
+type GroupFill = Option<Option<ShapeFill>>;
+
+/// The fill that a group's children with `<a:grpFill/>` take (ECMA-376 Part 1
+/// §20.1.8.35): the group's own, or the one of the group around it when it
+/// states none or `grpFill` itself.
+fn group_child_fill(
+    group: roxmltree::Node<'_, '_>,
+    around: &GroupFill,
+    theme_colors: &[String],
+) -> GroupFill {
+    let own = xml_child(group, "grpSpPr").and_then(|properties| {
+        properties.children().find(|n| {
+            n.is_element()
+                && matches!(
+                    n.tag_name().name(),
+                    "noFill" | "solidFill" | "gradFill" | "pattFill" | "blipFill"
+                )
+        })
+    });
+    let Some(own) = own else {
+        return around.clone();
+    };
+    if own.tag_name().name() == "blipFill" {
+        return None;
+    }
+    let fill = parse_xlsx_drawingml_fill(own, &XlsxSchemeResolver { theme_colors });
+    let long = |name: &Option<String>| {
+        name.as_ref()
+            .is_some_and(|name| name.len() > MAX_GROUP_FILL_NAME_BYTES)
+    };
+    let costly = match &fill {
+        Some(ShapeFill::Gradient {
+            stops, path, flip, ..
+        }) => stops.len() > MAX_GROUP_FILL_STOPS || long(path) || long(flip),
+        Some(ShapeFill::Pattern { preset, .. }) => preset.len() > MAX_GROUP_FILL_NAME_BYTES,
+        _ => false,
+    };
+    Some(if costly {
+        fill.as_ref()
+            .and_then(xlsx_fill_fallback_color)
+            .map(|color| ShapeFill::Solid { color })
+    } else {
+        fill
+    })
+}
+
 fn xlsx_fill_fallback_color(fill: &ShapeFill) -> Option<String> {
     match fill {
         ShapeFill::Solid { color } => Some(color.clone()),
@@ -1368,6 +1424,8 @@ pub(crate) fn collect_shapes(
     root_ext_y: f64,
     // cumulative Annex L transform from current local coords into root coords
     transform: DrawingGroupTransform,
+    // what a leaf's `<a:grpFill/>` stands for here
+    group_fill: &GroupFill,
     theme_colors: &[String],
     theme_format_scheme: &ThemeFormatScheme,
     theme_fonts: ThemeLatinFonts<'_>,
@@ -1424,6 +1482,7 @@ pub(crate) fn collect_shapes(
             } else {
                 transform
             };
+            let child_fill = group_child_fill(child, group_fill, theme_colors);
             collect_shapes(
                 &child,
                 root_off_x,
@@ -1431,6 +1490,7 @@ pub(crate) fn collect_shapes(
                 root_ext_x,
                 root_ext_y,
                 child_transform,
+                &child_fill,
                 theme_colors,
                 theme_format_scheme,
                 theme_fonts,
@@ -1502,6 +1562,12 @@ pub(crate) fn collect_shapes(
                     "solidFill" | "gradFill" | "pattFill" => {
                         has_direct_fill = true;
                         fill = parse_xlsx_drawingml_fill(c, &fill_resolver);
+                    }
+                    "grpFill" => {
+                        if let Some(from_group) = group_fill {
+                            has_direct_fill = true;
+                            fill = from_group.clone();
+                        }
                     }
                     "noFill" => {
                         has_direct_fill = true;
@@ -1929,6 +1995,7 @@ fn parse_shape_doc_anchors(
                 flip_v: root.flip_v,
             });
 
+            let group_fill = group_child_fill(grp, &None, theme_colors);
             collect_shapes(
                 &grp,
                 root.off_x,
@@ -1936,6 +2003,7 @@ fn parse_shape_doc_anchors(
                 root.ext_x,
                 root.ext_y,
                 root_transform,
+                &group_fill,
                 theme_colors,
                 theme_format_scheme,
                 theme_fonts,
@@ -2008,6 +2076,7 @@ fn parse_shape_doc_anchors(
                 if zero_x { 1.0 } else { xfrm.ext_x },
                 if zero_y { 1.0 } else { xfrm.ext_y },
                 DrawingGroupTransform::IDENTITY,
+                &None,
                 theme_colors,
                 theme_format_scheme,
                 theme_fonts,
@@ -4110,6 +4179,128 @@ mod hidden_tests {
         );
     }
 
+    /// The fill of each shape, by name, of a group around `inner`.
+    fn group_fills(group_fill: &str, inner: &str) -> Vec<Option<String>> {
+        let xml = format!(
+            r#"<xdr:wsDr {NS}><xdr:twoCellAnchor>
+              <xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
+              <xdr:to><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>6</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+              {}</xdr:twoCellAnchor></xdr:wsDr>"#,
+            fill_group(group_fill, inner),
+        );
+        let anchors = parse_shape_anchors(
+            &xml,
+            &theme(),
+            &ThemeFormatScheme::default(),
+            (None, None),
+            &HashMap::new(),
+        );
+        anchors[0]
+            .shapes
+            .iter()
+            .map(|shape| shape.fill_color.clone())
+            .collect()
+    }
+
+    fn fill_group(fill: &str, inner: &str) -> String {
+        format!(
+            r#"<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="2" name="G"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr>
+              <xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/>
+                <a:chOff x="0" y="0"/><a:chExt cx="100" cy="100"/></a:xfrm>{fill}</xdr:grpSpPr>{inner}</xdr:grpSp>"#
+        )
+    }
+
+    fn fill_leaf(fill: &str) -> String {
+        format!(
+            r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="3" name="S"/><xdr:cNvSpPr/></xdr:nvSpPr>
+              <xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="50" cy="50"/></a:xfrm>
+                <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{fill}</xdr:spPr></xdr:sp>"#
+        )
+    }
+
+    #[test]
+    fn grp_fill_takes_the_fill_of_the_group() {
+        let red = r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#;
+        let blue = r#"<a:solidFill><a:srgbClr val="0000FF"/></a:solidFill>"#;
+        let leaf = fill_leaf("<a:grpFill/>");
+        let (red_hex, blue_hex) = (Some("#FF0000".to_string()), Some("#0000FF".to_string()));
+
+        let own = fill_leaf(blue);
+        let plain = fill_leaf("");
+        assert_eq!(
+            group_fills(red, &format!("{leaf}{own}{plain}")),
+            [red_hex.clone(), blue_hex.clone(), None],
+        );
+        // A nested group passes on the fill around it, or states its own.
+        for (nested, expected) in [
+            ("", &red_hex),
+            ("<a:grpFill/>", &red_hex),
+            (blue, &blue_hex),
+            ("<a:noFill/>", &None),
+        ] {
+            assert_eq!(
+                &group_fills(red, &fill_group(nested, &leaf))[0],
+                expected,
+                "nested group with {nested:?}"
+            );
+        }
+        assert_eq!(group_fills("", &leaf), [None]);
+
+        // A picture of the group is not read: the style decides, as it does
+        // for a shape's own picture. An authored `noFill` is final.
+        let styled = leaf.replace(
+            "</xdr:sp>",
+            r#"<xdr:style><a:fillRef idx="1"><a:srgbClr val="0000FF"/></a:fillRef></xdr:style></xdr:sp>"#,
+        );
+        let scheme = "<a:blipFill><a:blip/><a:stretch/></a:blipFill>";
+        assert_eq!(group_fills(scheme, &styled), group_fills("", &styled));
+        assert_eq!(group_fills("<a:noFill/>", &styled), [None]);
+    }
+
+    #[test]
+    fn a_long_group_gradient_is_not_copied_into_each_shape() {
+        let gradient = |stops: usize| {
+            let list: String = (0..stops)
+                .map(|i| {
+                    format!(
+                        r#"<a:gs pos="{}"><a:srgbClr val="00FF00"/></a:gs>"#,
+                        i * 100
+                    )
+                })
+                .collect();
+            format!(r#"<a:gradFill><a:gsLst>{list}</a:gsLst><a:lin ang="0"/></a:gradFill>"#)
+        };
+        let group_fill = |fill: &str| {
+            let xml = format!("<xdr:wsDr {NS}>{}</xdr:wsDr>", fill_group(fill, ""));
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            group_child_fill(
+                doc.root_element().first_element_child().unwrap(),
+                &None,
+                &theme(),
+            )
+            .flatten()
+        };
+        let fill = |stops: usize| group_fill(&gradient(stops));
+        assert!(matches!(
+            fill(MAX_GROUP_FILL_STOPS),
+            Some(ShapeFill::Gradient { stops, .. }) if stops.len() == MAX_GROUP_FILL_STOPS
+        ));
+        assert!(matches!(
+            fill(MAX_GROUP_FILL_STOPS + 1),
+            Some(ShapeFill::Solid { color }) if color == "#00FF00"
+        ));
+        let pattern = |preset: &str| {
+            group_fill(&format!(
+                r#"<a:pattFill prst="{preset}"><a:fgClr><a:srgbClr val="00FF00"/></a:fgClr></a:pattFill>"#
+            ))
+        };
+        assert!(matches!(pattern("dkHorz"), Some(ShapeFill::Pattern { .. })));
+        assert!(matches!(
+            pattern(&"x".repeat(1_000)),
+            Some(ShapeFill::Solid { color }) if color == "#00FF00"
+        ));
+    }
+
     #[test]
     fn hidden_group_elides_children() {
         // A visible group with one hidden and one visible child leaf emits only
@@ -5762,6 +5953,7 @@ mod group_transform_contract_tests {
                 flip_h: false,
                 flip_v: false,
             }),
+            &None,
             &[],
             &ThemeFormatScheme::default(),
             (None, None),

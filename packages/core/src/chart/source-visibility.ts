@@ -39,10 +39,17 @@ function select<T>(values: readonly T[] | null | undefined, plan: VisibilityPlan
 function reindexOverrides<T extends ChartDataPointOverride | ChartDataLabelOverride>(
   overrides: readonly T[] | null | undefined,
   plan: VisibilityPlan,
+  /** The slice of a pie of pie that stands for its second plot is the point after
+   * the last one, also of the points that are left. */
+  aggregate?: { idx: number; mapped: number },
 ): T[] | null | undefined {
   if (overrides == null) return overrides;
   const result: T[] = [];
   for (const override of overrides) {
+    if (override.idx === aggregate?.idx) {
+      result.push({ ...override, idx: aggregate.mapped });
+      continue;
+    }
     if (override.idx >= plan.remap.length) continue;
     const mapped = plan.remap[override.idx];
     if (mapped >= 0) result.push({ ...override, idx: mapped });
@@ -66,10 +73,12 @@ function pointCount(series: ChartSeries): number {
   );
 }
 
-function applyPlanToSeries(series: ChartSeries, plan: VisibilityPlan): ChartSeries {
+function applyPlanToSeries(series: ChartSeries, plan: VisibilityPlan, ofPie = false): ChartSeries {
+  const values = select(series.values, plan) ?? [];
+  const aggregate = ofPie ? { idx: series.values.length, mapped: values.length } : undefined;
   return {
     ...series,
-    values: select(series.values, plan) ?? [],
+    values,
     categories: select(series.categories, plan),
     categoryOuterLevels: series.categoryOuterLevels?.map(level => select(level, plan) ?? []),
     sourceHidden: select(series.sourceHidden, plan),
@@ -77,8 +86,8 @@ function applyPlanToSeries(series: ChartSeries, plan: VisibilityPlan): ChartSeri
     dataLabelColors: select(series.dataLabelColors, plan),
     catFormatCodes: select(series.catFormatCodes, plan),
     bubbleSizes: select(series.bubbleSizes, plan),
-    dataPointOverrides: reindexOverrides(series.dataPointOverrides, plan),
-    dataLabelOverrides: reindexOverrides(series.dataLabelOverrides, plan),
+    dataPointOverrides: reindexOverrides(series.dataPointOverrides, plan, aggregate),
+    dataLabelOverrides: reindexOverrides(series.dataLabelOverrides, plan, aggregate),
     errBars: series.errBars?.map(errorBars => ({
       ...errorBars,
       plus: select(errorBars.plus, plan) ?? [],
@@ -297,7 +306,7 @@ function withoutSourcePoints(
     // export chart-review of a blank date); `sourceHidden` covers their rows.
     const ownsXValues = source.seriesType === 'scatter' && source.categories?.length;
     const plan = onDistinctAxis || ownsXValues ? null : categoryPlan;
-    const categoryFiltered = plan ? applyPlanToSeries(source, plan) : source;
+    const categoryFiltered = plan ? applyPlanToSeries(source, plan, chart.chartType === 'ofPie') : source;
     if (plan?.keep.length === 0 || (ownPoints && allSourcePointsHidden(categoryFiltered))) return [];
     keptSeriesIndices.push(seriesIndex);
     return [ownPoints ? suppressHiddenSeriesPoints(categoryFiltered) : categoryFiltered];

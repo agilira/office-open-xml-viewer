@@ -1,0 +1,25 @@
+office-viewer v0.1.1 - Excel drawings
+=====================================
+
+Release Date: not released yet
+Type: Fixes to what an Excel sheet shows.
+
+FIXED - Excel
+-------------
+- Shapes that take the fill of their group are drawn with it, also in groups
+  inside groups. They were left empty.
+- A slicer lays its items out in the columns, and with the row height, that the
+  file states. They were in one column, and those that did not fit were
+  missing.
+
+FIXED - charts in Excel, Word and PowerPoint
+--------------------------------------------
+- A pie of pie and a bar of pie show their data labels, with percentages of the
+  whole. The slice that stands for the second plot is named "Other", in every
+  language: the file does not state its name.
+- That slice keeps its own color and label when rows of the source are hidden.
+
+COMPATIBILITY
+-------------
+SlicerAnchor has two new optional fields, columnCount and rowHeight. Nothing
+else of the API changes.

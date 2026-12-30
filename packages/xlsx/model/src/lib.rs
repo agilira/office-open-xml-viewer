@@ -1524,6 +1524,11 @@ pub struct SlicerAnchor {
     /// unresolved styles, in which case the renderer uses its default skin.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<SlicerStyle>,
+    /// Columns the items are laid out in, row by row (CT_Slicer@columnCount).
+    pub column_count: u32,
+    /// Height of an item in EMU (CT_Slicer@rowHeight).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_height: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]

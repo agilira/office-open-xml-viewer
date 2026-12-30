@@ -102,6 +102,26 @@ function piePlotArea(
   return { x: px0 + dx, y: py0 + dy, w: pw - 2 * dx, h: ph - 2 * dy };
 }
 
+/** What a label of a pie of pie needs beyond its own circle. */
+interface OfPieLabels {
+  /** The whole the percentages are of: both plots, not the one the label is on. */
+  percentTotal: number;
+  /** The bars of a bar of pie by source index, which have no angle. */
+  bars?: ReadonlyMap<number, ChartRect>;
+}
+
+/** The name Office gives the slice that stands for the second plot. The file
+ *  does not state it: Office writes it in the language of its own interface,
+ *  and this library has none, so it is the English one. */
+const OF_PIE_AGGREGATE_NAME = 'Other';
+
+/** A pie's labels are the rich ones when the file states any. A point-level
+ *  dLbl is independently authored and must not depend on a series dLbls
+ *  default existing. Even a delete-only override participates in rich dispatch
+ *  so the legacy chart-wide percent path cannot resurrect it. */
+const hasRichPieLabels = (series: ChartSeries): boolean =>
+  series.seriesDataLabels != null || (series.dataLabelOverrides?.length ?? 0) > 0;
+
 interface OfPiePoint {
   sourceIndex: number;
   value: number;
@@ -291,15 +311,73 @@ export function renderOfPieChart(
   drawPie(
     [...primary, { sourceIndex: aggregateIndex, value: secondaryTotal }], mainCx, mainRadius,
   );
+  const bars = new Map<number, ChartRect>();
   if (isBar) {
     let top = cy - detailRadius;
     for (const point of secondary) {
       const h = 2 * detailRadius * point.value / secondaryTotal;
-      paintPoint(point.sourceIndex, { x: detailLeft, y: top, w: detailRadius, h });
+      const bar = { x: detailLeft, y: top, w: detailRadius, h };
+      bars.set(point.sourceIndex, bar);
+      paintPoint(point.sourceIndex, bar);
       top += h;
     }
   } else {
     drawPie(secondary, detailLeft + detailRadius, detailRadius);
+  }
+  if (hasRichPieLabels(source) || chart.showDataLabels) {
+    // The labels of a plain pie, once for each plot: the points of the other
+    // plot have no value there. The aggregate is the point after the last one,
+    // as in its paint, so a dLbl of that index is its own.
+    const names = source.categories && source.categories.length > 0
+      ? source.categories : chart.categories;
+    const labelled: ChartSeries = {
+      ...source,
+      values: [...source.values, secondaryTotal],
+      categories: [...source.values.map((_, i) => names[i] ?? ''), OF_PIE_AGGREGATE_NAME],
+      categoriesNumeric: pieCategoriesNumeric(chart, source),
+    };
+    // A chart that only asks for labels gets the percentages of a plain pie.
+    const definition: ChartSeriesDataLabels = source.seriesDataLabels ?? {
+      showVal: false, showCatName: false, showSerName: false,
+      showPercent: !hasRichPieLabels(source), position: 'ctr',
+    };
+    const labelFont = chartFontFamily(
+      chart, source.seriesDataLabels?.fontFace ?? chart.dataLabelFontFace, 'minor',
+    );
+    const bands = frame.legendBands;
+    const roomTop = r.y + titleBand.bandH + bands.legTopH;
+    const roomH = r.y + r.h - bands.legBottomH - roomTop;
+    const roomLeft = r.x + bands.legLeftW;
+    const roomRight = r.x + r.w - bands.legRightW;
+    // Each plot keeps its labels on its side of the gap (inferred), so those of
+    // one do not cover the other.
+    const between = detailLeft - gapUnits * mainRadius / 2;
+    const paintLabels = (
+      points: OfPiePoint[], cx: number, radius: number, left: number, right: number,
+      ofPie: OfPieLabels,
+    ): void => {
+      const values: number[] = new Array(aggregateIndex + 1).fill(0);
+      for (const point of points) values[point.sourceIndex] = point.value;
+      drawPieRichLabels(
+        ctx, { ...chart, chartType: 'pie', counterClockwise: false }, definition, labelled,
+        labelled.categories ?? [], values, sumOf(points),
+        cx, cy, radius, 0, startAngle, labelFont, ptToPx,
+        left, roomTop, right - left, roomH,
+        r.x, r.y, r.w, r.h,
+        [], shapeRotationDeg,
+        { x: left, y: roomTop, w: right - left, h: roomH },
+        radius, ofPie,
+      );
+    };
+    const percentTotal = sumOf(primary) + secondaryTotal;
+    paintLabels(
+      [...primary, { sourceIndex: aggregateIndex, value: secondaryTotal }],
+      mainCx, mainRadius, roomLeft, between, { percentTotal },
+    );
+    paintLabels(
+      secondary, detailLeft + detailRadius, detailRadius, between, roomRight,
+      isBar ? { percentTotal, bars } : { percentTotal },
+    );
   }
   if (legend) {
     drawLegendForLayout(
@@ -432,11 +510,6 @@ export function renderPieChart(
   // `<c:dLbls>` definition; the rich labels are drawn in a separate pass after
   // all slices. Keeping the legacy path inline preserves the historical
   // draw-call order for a plain pie/doughnut (byte-stable).
-  // A point-level dLbl is independently authored and must not depend on a
-  // series dLbls default existing. Even a delete-only override participates in
-  // rich dispatch so the legacy chart-wide percent path cannot resurrect it.
-  const hasRichLabels = (series: ChartSeries): boolean =>
-    series.seriesDataLabels != null || (series.dataLabelOverrides?.length ?? 0) > 0;
   const labelFont = (series: ChartSeries): string => chartFontFamily(
     chart, series.seriesDataLabels?.fontFace ?? chart.dataLabelFontFace, 'minor',
   );
@@ -450,7 +523,7 @@ export function renderPieChart(
     const rInner = innerR + ring * ringBand;
     const rOuter = ring === outermost ? outerR : rInner + ringBand;
     const seriesIndex = ringsReversed ? outermost - ring : ring;
-    const richLabels = hasRichLabels(rs);
+    const richLabels = hasRichPieLabels(rs);
     const legacyLabels = chart.showDataLabels && !richLabels;
     const sliceOffsets: number[] = [];
 
@@ -599,6 +672,7 @@ function drawPieRichLabels(
   room: DataLabelRect,
   /** Radius of the whole circle: `outerR` is the one of this ring. */
   circleR: number,
+  { percentTotal, bars }: OfPieLabels = { percentTotal: total },
 ): void {
   const overrides = s.dataLabelOverrides ?? [];
   const overridesByIndex = indexPointOverrides(overrides);
@@ -619,7 +693,7 @@ function drawPieRichLabels(
     const hasVisibleCalloutFill = labelBox?.fillHidden !== true
       && (labelBox?.fill != null || labelBox?.fillPaint != null);
     // An inner ring has no room outside of its slices.
-    if (hasVisibleCalloutFill && outerR === circleR && (override?.position ?? def.position ?? 'bestFit') === 'bestFit') {
+    if (hasVisibleCalloutFill && !bars && outerR === circleR && (override?.position ?? def.position ?? 'bestFit') === 'bestFit') {
       calloutIndices.add(index);
     }
   }
@@ -630,7 +704,7 @@ function drawPieRichLabels(
     drawPieCalloutLabels(
       ctx, chart, def, s, cats, vals, total, cx2, cy2, outerR, startAngle,
       font, ptToPx, plotX, plotW, plotY, plotH, chartX, chartY, chartW, chartH,
-      calloutIndices, overridesByIndex, dataLabelLegendKey, shapeRotationDeg,
+      calloutIndices, overridesByIndex, dataLabelLegendKey, shapeRotationDeg, percentTotal,
     );
   }
 
@@ -676,7 +750,7 @@ function drawPieRichLabels(
       category: localizedCategoryText((cats[i] ?? '').toString(), pieCategoriesNumeric(chart, s), chart.regionalFormat),
       seriesName: s.name,
       sourceValue: vals[i],
-      percentRatio: vals[i] / total,
+      percentRatio: vals[i] / percentTotal,
       ...sliceValueFormat(showPercent, ov, def, s.valFormatCode),
       percentFormatCode: ov?.formatCode ?? def.percentFormatCode ?? def.formatCode ?? '0%',
       percentFormatSections: ov?.formatCode != null ? null : chartFormatSections(def, 'percentFormat'),
@@ -690,7 +764,10 @@ function drawPieRichLabels(
     if (!text && !legendKey) continue;
     // A doughnut has no position (§21.2.2.48); Office centers its labels on the
     // ring, also where they are wider.
-    const pos = innerR > 0.01 ? 'ctr' : ov?.position ?? def.position ?? 'bestFit';
+    const authored = ov?.position ?? def.position ?? 'bestFit';
+    // The automatic place on a bar of a bar of pie is its middle (inferred).
+    const bar = bars?.get(i);
+    const pos = innerR > 0.01 || (bar && authored === 'bestFit') ? 'ctr' : authored;
     const sizeHpt = ov?.fontSizeHpt ?? def.fontSizeHpt;
     const sizePx = chartTextFontSizePx(sizeHpt, ptToPx) ?? Math.max(8, circleR * 0.1);
     const bold = ov?.fontBold ?? def.fontBold;
@@ -710,7 +787,9 @@ function drawPieRichLabels(
     drawBoundedDataLabelText(
       ctx,
       label,
-      pos === 'ctr'
+      bar
+        ? { kind: 'bar', rect: bar, orientation: 'horizontal', negative: false, position: pos, stacked: true, office: true }
+        : pos === 'ctr'
         ? {
             kind: 'point', x: cx2 + Math.cos(midAngle) * middle, y: cy2 + Math.sin(midAngle) * middle,
             position: 'ctr', office: true,
@@ -794,6 +873,7 @@ function drawPieCalloutLabels(
   overridesByIndex: ReadonlyMap<number, ChartDataLabelOverride>,
   dataLabelLegendKey: ReturnType<typeof createDataLabelLegendKeyResolver>,
   shapeRotationDeg: number,
+  percentTotal: number,
 ): void {
   const findOverride = (i: number): ChartDataLabelOverride | undefined =>
     overridesByIndex.get(i);
@@ -847,7 +927,7 @@ function drawPieCalloutLabels(
       category: localizedCategoryText((cats[i] ?? '').toString(), pieCategoriesNumeric(chart, s), chart.regionalFormat),
       seriesName: s.name,
       sourceValue: vals[i],
-      percentRatio: vals[i] / total,
+      percentRatio: vals[i] / percentTotal,
       ...sliceValueFormat(showPercent, ov, def, s.valFormatCode),
       percentFormatCode: ov?.formatCode ?? def.percentFormatCode ?? def.formatCode ?? '0%',
       percentFormatSections: ov?.formatCode != null ? null : chartFormatSections(def, 'percentFormat'),
