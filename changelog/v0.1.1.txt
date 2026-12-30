@@ -1,7 +1,7 @@
 office-viewer v0.1.1 - Excel drawings
 =====================================
 
-Release Date: not released yet
+Release Date: 2026-12-30
 Type: Fixes to what an Excel sheet shows.
 
 FIXED - Excel
@@ -23,3 +23,13 @@ COMPATIBILITY
 -------------
 SlicerAnchor has two new optional fields, columnCount and rowHeight. Nothing
 else of the API changes.
+
+VERIFIED
+--------
+- The tests of the parsers, 2737, and of the viewers, 26,962, all pass on the
+  release's own machine; 143 of the viewers' are skipped there.
+- Two builds on separate machines give the same bytes.
+- 115 Excel files and about 30 Word and PowerPoint files look the same as with
+  v0.1.0, on their first screen; one Word file is at times drawn differently,
+  with v0.1.0 too. This was seen with a trial build of the same sources.
+- Not compared with Office itself, but for one budget sheet by eye.

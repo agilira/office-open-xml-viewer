@@ -1,7 +1,8 @@
 name: office-viewer
 
 # A push to the branch builds it twice, on two clean machines, and runs the
-# parsers' and the viewers' own tests; a tag vVERSION publishes it too.
+# parsers' and the viewers' own tests; a tag vVERSION publishes it too. A tag
+# on a commit whose push to the branch was all green does not test it again.
 on:
   push:
     branches: [ringil]
@@ -12,7 +13,8 @@ permissions:
 
 env:
   RUST: 1.95.0
-  WASM_PACK: 0.15.2
+  WASM_PACK: v0.15.2
+  WASM_PACK_SHA256: 2de6f571dc0dcaa5e141930310b2ac63be16d93712f74897c110399a16203adf
 
 jobs:
   build:
@@ -29,7 +31,11 @@ jobs:
       run: |
         rustup toolchain install "$RUST" --profile minimal --target wasm32-unknown-unknown
         rustup default "$RUST"
-        cargo install wasm-pack --locked --version "$WASM_PACK"
+        name=wasm-pack-$WASM_PACK-x86_64-unknown-linux-musl
+        curl -fsSLO "https://github.com/rustwasm/wasm-pack/releases/download/$WASM_PACK/$name.tar.gz"
+        echo "$WASM_PACK_SHA256  $name.tar.gz" | sha256sum -c
+        tar xzf "$name.tar.gz" -C "$HOME/.cargo/bin" --strip-components=1 "$name/wasm-pack"
+        rm "$name.tar.gz"
         corepack enable
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
       with:
@@ -45,9 +51,46 @@ jobs:
         path: out/
         if-no-files-found: error
 
+  # Says whether this commit has passed on the branch. When in doubt it has not.
+  passed:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      green: ${{ steps.look.outputs.green }}
+    steps:
+    - id: look
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+      run: |
+        n=0
+        if [[ $GITHUB_REF == refs/tags/v* ]]; then
+          n=$(gh api "repos/$REPO/actions/workflows/ringil.yml/runs?head_sha=$GITHUB_SHA&branch=ringil&event=push&status=success" --jq .total_count) || n=0
+        fi
+        if [[ $n =~ ^[1-9][0-9]*$ ]]; then echo green=true; else echo green=false; fi | tee -a "$GITHUB_OUTPUT"
+
+  parsers:
+    needs: passed
+    if: needs.passed.outputs.green != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - name: Parsers
+      run: |
+        rustup toolchain install "$RUST" --profile minimal
+        rustup default "$RUST"
+        cargo test --locked --workspace
+
   # As upstream runs them: here packages do run their scripts (skia-canvas),
-  # so on a machine that makes nothing we ship.
-  test:
+  # so on machines that make nothing we ship. Each takes a quarter of the files.
+  viewers:
+    needs: passed
+    if: needs.passed.outputs.green != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -57,23 +100,30 @@ jobs:
       run: |
         rustup toolchain install "$RUST" --profile minimal --target wasm32-unknown-unknown
         rustup default "$RUST"
-        cargo install wasm-pack --locked --version "$WASM_PACK"
+        name=wasm-pack-$WASM_PACK-x86_64-unknown-linux-musl
+        curl -fsSLO "https://github.com/rustwasm/wasm-pack/releases/download/$WASM_PACK/$name.tar.gz"
+        echo "$WASM_PACK_SHA256  $name.tar.gz" | sha256sum -c
+        tar xzf "$name.tar.gz" -C "$HOME/.cargo/bin" --strip-components=1 "$name/wasm-pack"
+        rm "$name.tar.gz"
         corepack enable
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
       with:
         node-version: 24.22.3
         package-manager-cache: false
-    - name: Parsers
-      run: cargo test --locked --workspace
     - name: Viewers
       run: |
         corepack enable
         pnpm install --frozen-lockfile
         pnpm build:wasm
-        pnpm exec vitest run --testTimeout=20000
+        pnpm exec vitest run --testTimeout=20000 --shard=${{ matrix.part }}/4
 
   same:
-    needs: [build, test]
+    needs: [build, passed, parsers, viewers]
+    # Tests that were skipped count only when this commit has passed before.
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.passed.outputs.green == 'true' ||
+      (needs.parsers.result == 'success' && needs.viewers.result == 'success'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
