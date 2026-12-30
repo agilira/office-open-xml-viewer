@@ -618,6 +618,7 @@ export const apiReference: Record<'docx' | 'xlsx' | 'pptx', ApiClass[]> = {
         { name: 'pageShadow', type: 'string | false', def: "'0 1px 3px rgba(0,0,0,0.2)'", desc: 'CSS box-shadow painted on every page canvas. A spread-only ring (e.g. `0 0 0 1px #c8ccd0`) gives a crisp 1px border look. `false` disables it (flat pages).' },
         { name: 'enableZoom', type: 'boolean', def: 'true', desc: 'Enable Ctrl/⌘ + wheel (and trackpad pinch) zoom. View-only.' },
         { name: 'zoomMin / zoomMax', type: 'number', def: '0.1 / 4', desc: 'Absolute zoom scale bounds (10%–400%). When width fit needs a smaller scale, that fitted scale remains reachable as the effective minimum.' },
+        { name: 'maxFitScale', type: 'number', def: 'unlimited', desc: 'Largest scale the automatic width fit gives, on opening and on resize: with 1 a page narrower than the container opens at its own size, painted once. fitWidth(), fitPage() and the zoom may go beyond it.' },
         { name: 'refitOnResize', type: 'boolean', def: 'true', desc: 'Re-fit to the container width when it resizes. Set false to preserve an absolute scale independently of viewport width; explicit fitWidth() / fitPage() still work.' },
         { name: 'enableTextSelection', type: 'boolean', def: 'false', desc: 'Overlay a transparent, selectable text layer per page for native copy in both render modes.' },
         ...DOCX_LAYOUT_VIEW_OPTIONS, DOCX_FOOTNOTE_CONTINUATION,

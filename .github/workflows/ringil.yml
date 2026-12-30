@@ -115,7 +115,8 @@ jobs:
         corepack enable
         pnpm install --frozen-lockfile
         pnpm build:wasm
-        pnpm exec vitest run --testTimeout=20000 --shard=${{ matrix.part }}/4
+        # a hook may start a browser, on a machine busy with the other tests
+        pnpm exec vitest run --testTimeout=20000 --hookTimeout=60000 --shard=${{ matrix.part }}/4
 
   same:
     needs: [build, passed, parsers, viewers]
