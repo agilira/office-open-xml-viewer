@@ -1,7 +1,7 @@
 office-viewer v0.1.0 - Limits
 =============================
 
-Release Date: not released yet
+Release Date: 2026-12-30
 Type: First release under this name. Began as office-open-xml-viewer 0.92.0 by
 Yuki Yokotani (yukiyokotani/silurus, MIT). It takes the place of 0.92.0-1.
 
@@ -30,13 +30,16 @@ with less memory:
 
 - Word: 100,000 paragraphs and tables in the body, a million characters in one
   paragraph, 5,000 tables inside other tables, 1,024 columns in a table, and
-  a bound on the lines of paragraphs that go on over many pages.
+  a bound on the lines of paragraphs that go on over many pages: about 200
+  pages of text in one paragraph. A file made to reach that bound can take
+  minutes to be refused; the page answers meanwhile.
 - Excel: the limit on the text of a sheet stops the reading as soon as it is
   passed.
 
 An SVG picture that repeats itself into hundreds of thousands of elements, or
 asks for extreme filters, is not drawn. The picture Office keeps beside it is
-shown in its place, where there is one.
+shown in its place, where there is one. This stops the plain cases, not every
+SVG that is slow to draw.
 
 COMPATIBILITY
 -------------
@@ -46,9 +49,10 @@ fixed.
 
 VERIFIED
 --------
-- The tests of the parsers, over 2600, all pass. Those of the viewers pass but for the
-  ones that need skia-canvas, the demo files or a newer Node, which are left to
-  the release's own machine.
-- Word and PowerPoint files that are not hostile are drawn as by 0.92.0-1, the
-  same pixels: seven files, which is few.
-- Not compared with Office itself.
+- The tests of the parsers, 2734, and of the viewers, 26,950, all pass on the
+  release's own machine; 143 of the viewers' are skipped there.
+- Two builds on separate machines give the same bytes.
+- Seven Word and PowerPoint files that are not hostile are drawn as by
+  0.92.0-1, the same pixels. Seven are few. This was seen before the bound on
+  lines was widened, which draws nothing differently.
+- Not compared with Office itself, nor with upstream's visual tests.
