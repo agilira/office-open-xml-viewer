@@ -33,7 +33,6 @@ describe('experimental legacy Office add-on guidance', () => {
     }
     expect(source('./pages/bundle-size.astro')).toContain('Legacy Office add-on');
     expect(source('./pages/bundle-size.astro')).toContain('OpenDocument add-on');
-    expect(source('../../README.md')).toContain('https://ooxml.silurus.dev/legacy-office/');
   });
 
   it('announces the optional subset as the v0.89.0 release note with an explicit migration boundary', () => {

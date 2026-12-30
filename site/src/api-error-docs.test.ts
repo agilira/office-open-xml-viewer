@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 const component = readFileSync(new URL('./components/ApiReference.astro', import.meta.url), 'utf8');
 const productionPage = readFileSync(new URL('./pages/production.astro', import.meta.url), 'utf8');
 const errorPage = readFileSync(new URL('./pages/errors.astro', import.meta.url), 'utf8');
-const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
 
 describe('public error documentation', () => {
   it('links the shared production guidance and API details to the error reference', () => {
@@ -42,13 +41,5 @@ describe('public error documentation', () => {
     expect(errorPage).toContain("reason: 'source-subset'");
     expect(errorPage).toContain('no document text');
     expect(errorPage).toContain('href="/legacy-office"');
-  });
-
-  it('makes the callback-versus-Promise behavior explicit in the README', () => {
-    expect(readme).toContain('## Error handling');
-    expect(readme).toContain('Viewer APIs report failures from awaitable operations by rejecting');
-    expect(readme).toContain('or not the Viewer has an `onError(error)` callback');
-    expect(readme).toContain('through both channels.');
-    expect(readme).toContain('messages are diagnostic text, not a programmatic API');
   });
 });

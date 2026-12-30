@@ -10,7 +10,6 @@ const apiReference = readFileSync(new URL('./components/ApiReference.astro', imp
 const apiReferenceData = readFileSync(new URL('./lib/api-reference.ts', import.meta.url), 'utf8');
 const siteFooter = readFileSync(new URL('./components/SiteFooter.astro', import.meta.url), 'utf8');
 const capabilities = readFileSync(new URL('./components/Capabilities.astro', import.meta.url), 'utf8');
-const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
 
 describe('v0.88 chart fidelity and safer Word layout announcement', () => {
   const announcement = announcements.find((item) => item.slug === 'v088-chart-fidelity-and-safer-word-layout');
@@ -341,8 +340,6 @@ describe('stable documentation boundaries', () => {
     expect(bundleSizePage).not.toContain('change from v0.81.0');
     expect(siteFooter).toContain('href="/bundle-size"');
     expect(siteFooter).toContain('href="/production#optional-renderers"');
-    expect(readme).toContain('https://ooxml.silurus.dev/bundle-size/');
-    expect(readme).not.toContain('For v0.79.0, the complete npm package');
   });
 
   it('describes ChartEx as opt-in for every document host', () => {

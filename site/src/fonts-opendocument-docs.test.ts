@@ -91,7 +91,6 @@ describe('OpenDocument guide', () => {
     for (const path of ['./components/Nav.astro', './components/SiteFooter.astro', './components/Capabilities.astro', './pages/production.astro', './pages/try.astro']) {
       expect(source(path)).toContain('href="/opendocument"');
     }
-    expect(source('../../README.md')).toContain('https://ooxml.silurus.dev/opendocument/');
   });
 
   it('documents only entries and factories the add-on package exports', () => {

@@ -12,10 +12,10 @@ export const MAX_PAGINATION_ACQUISITION_MISSES = 1_000_000;
  * page is measured whole again from there, so one that runs over n pages costs
  * n times its lines, and the miss ledger below counts it as one each time. The
  * paginator gives the thread back at each of its pages; this makes it end. One
- * paragraph of 600 pages of pictures, or of 80 of text, stays within it. In
+ * paragraph of 1,400 pages of pictures, or of 200 of text, stays within it. In
  * ordinary text only the paragraph at the end of a page continues, so a tenth
  * of a line for each character of the document leaves room for many passes. */
-export const CONTINUED_LINE_WORK_BUDGET = 200_000;
+export const CONTINUED_LINE_WORK_BUDGET = 1_000_000;
 const CONTINUED_LINES_PER_CHARACTER = 0.1;
 /** The longest single paragraph that is measured at all. */
 export const MAX_PARAGRAPH_SOURCE_UNITS = 1_000_000;

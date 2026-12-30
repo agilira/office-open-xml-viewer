@@ -75,16 +75,16 @@ describe('XLSX shape hit testing', () => {
   const hit = (ws: Worksheet, x: number, y: number) =>
     hitTestXlsxElementContext(ws, 0, { x, y }, viewport)?.elementType;
 
-  // The anchor starts at canvas (70, 32), including the row/column headers.
+  // The anchor starts at canvas (70, 38), including the row/column headers.
   it('hits a diagonal line on its stroke and misses the empty part of its box', () => {
     const ws = shapeWorksheet({});
-    expect(hit(ws, 120, 78)).toBe('shape');
-    expect(hit(ws, 120, 65)).toBeUndefined();
+    expect(hit(ws, 120, 84)).toBe('shape');
+    expect(hit(ws, 120, 71)).toBeUndefined();
   });
 
   it.each([
-    { width: 100, height: 0, x: 120, y: 37, missX: 120, missY: 42 },
-    { width: 0, height: 100, x: 75, y: 82, missX: 80, missY: 82 },
+    { width: 100, height: 0, x: 120, y: 43, missX: 120, missY: 48 },
+    { width: 0, height: 100, x: 75, y: 88, missX: 80, missY: 88 },
   ])('hits near the stroke of a $width × $height line', ({ width, height, x, y, missX, missY }) => {
     const ws = shapeWorksheet({}, width, height);
     expect(hit(ws, x, y)).toBe('shape');
@@ -93,20 +93,20 @@ describe('XLSX shape hit testing', () => {
 
   it('applies a flip before rotation around the shape centre', () => {
     const ws = shapeWorksheet({ flipH: true, rot: 90 }, 100, 60);
-    expect(hit(ws, 138, 92)).toBe('shape');
-    expect(hit(ws, 102, 92)).toBeUndefined();
+    expect(hit(ws, 138, 98)).toBe('shape');
+    expect(hit(ws, 102, 98)).toBeUndefined();
   });
 
   it('follows an adjusted bent connector even where it extends outside its box', () => {
     const ws = shapeWorksheet({ geom: { type: 'preset', name: 'bentConnector3', adj: [125000] } });
-    expect(hit(ws, 195, 82)).toBe('shape');
-    expect(hit(ws, 145, 82)).toBeUndefined();
+    expect(hit(ws, 195, 88)).toBe('shape');
+    expect(hit(ws, 145, 88)).toBeUndefined();
   });
 
   it('follows a curved connector between the endpoints', () => {
     const ws = shapeWorksheet({ geom: { type: 'preset', name: 'curvedConnector2' } });
-    expect(hit(ws, 139, 63)).toBe('shape');
-    expect(hit(ws, 120, 82)).toBeUndefined();
+    expect(hit(ws, 139, 69)).toBe('shape');
+    expect(hit(ws, 120, 88)).toBeUndefined();
   });
 
   it('tests a custom connector along its stroked path', () => {
@@ -115,30 +115,30 @@ describe('XLSX shape hit testing', () => {
         { op: 'moveTo', x: 0, y: 0 }, { op: 'quadBezTo', x1: 0, y1: 100, x2: 100, y2: 100 },
       ],
     }] } });
-    expect(hit(ws, 95, 107)).toBe('shape');
-    expect(hit(ws, 145, 57)).toBeUndefined();
+    expect(hit(ws, 95, 113)).toBe('shape');
+    expect(hit(ws, 145, 63)).toBeUndefined();
   });
 
   it('follows the trimmed leader of a line with an open arrowhead', () => {
     const ws = shapeWorksheet({ strokeTailEnd: { type: 'arrow', w: 'lg', len: 'lg' } }, 100, 0);
-    expect(hit(ws, 120, 32)).toBe('shape');
-    expect(hit(ws, 168, 32)).toBe('shape');
-    expect(hit(ws, 168, 100)).toBeUndefined();
+    expect(hit(ws, 120, 38)).toBe('shape');
+    expect(hit(ws, 168, 38)).toBe('shape');
+    expect(hit(ws, 168, 106)).toBeUndefined();
   });
 
   it('hits the entire centreline of a dashed line', () => {
     const ws = shapeWorksheet({ strokeDashStyle: 'lgDash' }, 100, 0);
     for (let x = 71; x < 170; x++) {
-      expect(hit(ws, x, 32), `centreline at x=${x}`).toBe('shape');
+      expect(hit(ws, x, 38), `centreline at x=${x}`).toBe('shape');
     }
   });
 
   it('scales the stroke width with zoom and keeps the hit tolerance in canvas pixels', () => {
     const ws = shapeWorksheet({}, 100, 0);
     const zoomed = { ...viewport, cellScale: 2 };
-    // At 2×, the centreline is at y=64 and the stroke is 16 pixels wide.
-    expect(hitTestXlsxElementContext(ws, 0, { x: 240, y: 73 }, zoomed)?.elementType).toBe('shape');
-    expect(hitTestXlsxElementContext(ws, 0, { x: 240, y: 75 }, zoomed)).toBeNull();
+    // At 2×, the centreline is at y=76 and the stroke is 16 pixels wide.
+    expect(hitTestXlsxElementContext(ws, 0, { x: 240, y: 85 }, zoomed)?.elementType).toBe('shape');
+    expect(hitTestXlsxElementContext(ws, 0, { x: 240, y: 87 }, zoomed)).toBeNull();
   });
 
   it('still hits the interior of a filled rectangle', () => {
@@ -214,8 +214,8 @@ describe('hitTestXlsxElementContext', () => {
     const projection = projectXlsxElementContext(ws, context, viewport);
 
     expect(projection).toMatchObject({
-      clip: { x: 50, y: 22, width: 750, height: 578 },
-      rect: { x: 50, y: 22 },
+      clip: { x: 50, y: 28, width: 750, height: 572 },
+      rect: { x: 50, y: 28 },
       rotation: 0,
     });
     expect(projection!.rect.width).toBeGreaterThan(0);
