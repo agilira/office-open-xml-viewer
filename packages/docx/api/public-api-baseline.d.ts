@@ -1583,6 +1583,7 @@ export interface DocxScrollViewerOptions extends Omit<RenderPageOptions, 'onText
     findHighlightColors?: FindHighlightColors;
     zoomMin?: number;
     zoomMax?: number;
+    maxFitScale?: number;
     enableZoom?: boolean;
     refitOnResize?: boolean;
     background?: string;

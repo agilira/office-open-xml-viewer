@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { ScrollZoomController } from './scroll-zoom-controller';
 
-function fixture() {
+function fixture(maxFitScale?: number) {
   let count = 0;
   let base = 1;
   let fitWidth = 200;
@@ -11,6 +11,7 @@ function fixture() {
   const zoom = new ScrollZoomController({
     scrollHost: () => host, spacer: () => spacer, count: () => count,
     zoomMin: () => 0.1, zoomMax: () => 8, baseScale: () => base,
+    maxFitScale: () => maxFitScale,
     fitWidthPx: () => fitWidth,
     fitContentSize: () => ({ width: 100, height: 200 }),
     indexAt: (y) => y < 20 + 100 * zoom.scale ? 0 : 1,
@@ -65,4 +66,24 @@ it('preserves the zoom multiplier on a width refit and mounts after a clamp no-o
   expect(f.zoom.scale).toBe(3);
   expect(f.zoom.prevBase).toBe(1.5);
   expect(f.events.at(-1)).toBe('mount');
+});
+
+it('limits the automatic scale on opening and resize, not a fit asked for', () => {
+  const f = fixture(1);
+  const resize = (base: number) => {
+    f.setBase(base);
+    f.setFitWidth(base * 100);
+    f.zoom.onResize();
+    return f.zoom.scale;
+  };
+  f.setCount(2);
+  f.setBase(1.5);
+  f.zoom.establishBase();
+  expect(f.zoom.scale).toBe(1);
+  expect(resize(0.75)).toBe(0.75);
+  expect(resize(2)).toBe(1);
+  f.zoom.fit('width'); // the page is 100 wide
+  expect(f.zoom.scale).toBe(2);
+  expect(resize(1.2)).toBeCloseTo(1.2, 10);
+  expect(resize(3)).toBeCloseTo(3, 10);
 });

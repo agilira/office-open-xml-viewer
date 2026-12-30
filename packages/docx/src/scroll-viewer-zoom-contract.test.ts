@@ -72,6 +72,40 @@ describe('DocxScrollViewer IX9 zoom contract', () => {
     v.destroy();
   });
 
+  it('opens at maxFitScale where the fit is larger, in its first render', () => {
+    const { v, engine } = setup({ maxFitScale: 1 }); // the fit is 1.5
+    expect(v.getScale()).toBe(1);
+    expect(engine.renderCalls.length).toBeGreaterThan(0);
+    for (const call of engine.renderCalls) expect(call.width).toBeCloseTo(133.33, 1);
+    v.fitWidth(); // an explicit fit still fills the width
+    expect(v.getScale()).toBeCloseTo(1.5, 5);
+    v.destroy();
+  });
+
+  it('keeps the fit where it is below maxFitScale, also across a resize', () => {
+    const { v, container, scrollHost } = setup({ maxFitScale: 1 }, { w: 100, h: 400 });
+    expect(v.getScale()).toBeCloseTo(0.75, 5);
+    container.clientWidth = scrollHost.clientWidth = 200;
+    v.relayout();
+    expect(v.getScale()).toBe(1);
+    v.destroy();
+  });
+
+  it('a fit to the width above maxFitScale stays one when the window narrows', () => {
+    const { v, container, scrollHost } = setup({ maxFitScale: 1 });
+    v.fitWidth(); // 1.5
+    container.clientWidth = scrollHost.clientWidth = 160;
+    v.relayout();
+    expect(v.getScale()).toBeCloseTo(1.2, 5);
+    v.destroy();
+  });
+
+  it.each([0, -1, Number.NaN])('ignores a maxFitScale of %s', (maxFitScale) => {
+    const { v } = setup({ maxFitScale });
+    expect(v.getScale()).toBeCloseTo(1.5, 5);
+    v.destroy();
+  });
+
   it('getScale() is 1 before a scale is established (no width yet)', () => {
     installDom();
     const engine = new FakeDocxEngine(3, [PAGE]);

@@ -8,6 +8,8 @@ export interface ScrollZoomHooks {
   zoomMin(): number;
   zoomMax(): number;
   baseScale(): number;
+  /** The largest scale the automatic fit gives; absent, it has no limit. */
+  maxFitScale?(): number | undefined;
   fitWidthPx(): number;
   fitContentSize(mode: 'width' | 'page'): { width: number; height: number } | null;
   indexAt(contentY: number): number;
@@ -64,7 +66,7 @@ export class ScrollZoomController {
   establishBase(): boolean {
     const base = this.hooks.baseScale();
     if (base <= 0) return false;
-    this.scale = base;
+    this.scale = this.automatic(base);
     this.prevBase = base;
     this.lastFitWidth = this.hooks.fitWidthPx();
     this.established = true;
@@ -77,6 +79,23 @@ export class ScrollZoomController {
       }
     }
     return true;
+  }
+
+  /** The scale the viewer gives itself where the width fits `base`. */
+  private automatic(base: number): number {
+    const most = this.hooks.maxFitScale?.();
+    return most !== undefined && most > 0 ? Math.min(base, most) : base;
+  }
+
+  /** Follow a new fit base. A scale still at the automatic one stays automatic;
+   * any other keeps its proportion to the whole fit, not to the limited one,
+   * so that a page fitted to the width above `maxFitScale` goes on fitting. */
+  rebase(base: number): void {
+    const next = this.prevBase <= 0 || this.scale === this.automatic(this.prevBase)
+      ? this.automatic(base)
+      : base * (this.scale / this.prevBase);
+    this.prevBase = base;
+    this.setScale(next);
   }
 
   setScale(requested: number): void {
@@ -134,7 +153,7 @@ export class ScrollZoomController {
 
   effectiveMin(): number {
     const configured = this.hooks.zoomMin();
-    return this.established && this.prevBase > 0 ? Math.min(configured, this.prevBase) : configured;
+    return this.established && this.prevBase > 0 ? Math.min(configured, this.automatic(this.prevBase)) : configured;
   }
 
   fit(mode: 'width' | 'page'): void {
@@ -174,9 +193,7 @@ export class ScrollZoomController {
       return;
     }
     this.lastFitWidth = newFitWidth;
-    const multiplier = this.prevBase > 0 ? this.scale / this.prevBase : 1;
-    this.prevBase = newBase;
-    this.setScale(newBase * multiplier);
+    this.rebase(newBase);
     // A clamped setScale is a no-op, yet a taller viewport may reveal units.
     this.hooks.mountVisible();
   }

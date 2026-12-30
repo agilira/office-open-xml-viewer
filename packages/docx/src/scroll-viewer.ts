@@ -113,6 +113,7 @@ export class DocxScrollViewer implements ZoomableViewer {
     zoomMin: () => this._opts.zoomMin ?? 0.1,
     zoomMax: () => this._opts.zoomMax ?? 4,
     baseScale: () => this._baseScale(),
+    maxFitScale: () => this._opts.maxFitScale,
     fitWidthPx: () => this._viewport.fitWidth(),
     fitContentSize: (mode) => {
       if (!this._doc) return null;
@@ -808,9 +809,7 @@ export class DocxScrollViewer implements ZoomableViewer {
       // container itself did not resize, preserving the user's zoom multiplier.
       const base = this._baseScale();
       if (base > 0 && base !== this._prevBase) {
-        const mult = this._prevBase > 0 ? this._scale / this._prevBase : 1;
-        this._prevBase = base;
-        this.setScale(base * mult);
+        this._zoom.rebase(base);
       }
     }
     this._recomputeHeights();

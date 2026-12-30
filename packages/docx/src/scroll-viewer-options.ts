@@ -94,6 +94,16 @@ export interface DocxScrollViewerOptions extends Omit<RenderPageOptions, 'onText
   zoomMin?: number;
   /** Maximum zoom scale. Default 4. */
   zoomMax?: number;
+  /**
+   * The largest scale the automatic width fit gives, on opening and on resize:
+   * with 1 a page narrower than the container opens at its own size. Prefer it
+   * to a `setScale` after `load()`, which paints the opening pages twice; a
+   * worker busy with a long table can hold the second paint back for seconds.
+   * `fitWidth()`, `fitPage()` and the zoom may go beyond it. Unlimited by
+   * default, and for a value that is not above 0. Slides have no such option:
+   * they are meant to fill the width.
+   */
+  maxFitScale?: number;
   /** Enable `Ctrl`/`Cmd`+wheel zoom. Default true. */
   enableZoom?: boolean;
   /**
