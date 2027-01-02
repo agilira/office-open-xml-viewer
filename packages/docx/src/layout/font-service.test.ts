@@ -594,7 +594,11 @@ describe('font layout services', () => {
     });
     const text = 'a'.repeat(1_024);
     service.shape({ text, fontSizePt: 10, fonts: { ascii: 'Embedded Sans' } });
-    expect(measured).toContain(text.slice(0, 512));
+    // Within its window a prefix is measured from the start of the run.
+    const prefix = text.slice(0, 200);
+    expect(measured).toContain(prefix);
+    // None is as long as the run, whose whole text is measured once.
+    expect(measured.filter((part) => part.length > 300)).toEqual([text]);
 
     // A single script run may retain its complete request, but contextual
     // prefixes are temporary facts owned by that shape call's prefixAdvances
@@ -602,12 +606,12 @@ describe('font layout services', () => {
     // document measurement cache.
     measured.length = 0;
     service.shape({
-      text: text.slice(0, 512),
+      text: prefix,
       fontSizePt: 10,
       fonts: { ascii: 'Embedded Sans' },
       clusterGeometry: false,
     });
-    expect(measured).toEqual([text.slice(0, 512)]);
+    expect(measured).toEqual([prefix]);
   });
 
   it('reuses identical glyph measurements across convergence shape calls', () => {

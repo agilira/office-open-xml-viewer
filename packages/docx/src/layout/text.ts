@@ -1520,16 +1520,30 @@ export function textRouteOrdinalTableSize(service: TextLayoutService): number | 
   return routeOrdinalTableSizes.get(service)?.();
 }
 
+/** A span's prefixes are measured from its start up to this many UTF-16 units;
+ * beyond, from a boundary this close. No word of ordinary text is as long. */
+const PREFIX_WINDOW_UNITS = 256;
+/** The text before a window's first new boundary that is measured with it, and
+ * taken off again: kerning and joining reach over the seam. */
+const PREFIX_CONTEXT_UNITS = 32;
+
 /** @internal Exported for the linear-work test only. Boundaries are read
  * in ascending order (each cluster's start, then its end), so the whole
  * spans before a boundary are summed once through a cursor that only moves
  * forward: a line of many spans (one per admitted-language stretch) costs
  * one visit per span, not one per span per cluster. A boundary behind the
- * cursor restarts it, with the same left-to-right summation. */
+ * cursor restarts it, with the same left-to-right summation.
+ *
+ * Inside one span the same holds for its text: a prefix measured from the
+ * start for every cluster costs the square of the length, and a run of 40,000
+ * spaces took over nine seconds. Past {@link PREFIX_WINDOW_UNITS} a prefix is
+ * the advance of a boundary already read plus the text after it.
+ * `exactBoundary` is always measured whole, for a caller that keeps its ink. */
 export function contextualPrefixReader(
   request: Readonly<TextShapeRequest>, spans: readonly TextShapeSpan[], totalAdvancePt: number,
   measureContextualPrefix: (request: Readonly<GlyphMeasureRequest>) => GlyphMeasurement,
   onMeasured?: (boundary: number, span: TextShapeSpan, request: Readonly<GlyphMeasureRequest>, measured: GlyphMeasurement) => void,
+  exactBoundary?: number,
 ): (boundary: number) => number {
   const prefixAdvances = new Map<number, number>([
     [0, 0],
@@ -1539,6 +1553,12 @@ export function contextualPrefixReader(
   // advances sum to wholeAdvancePt.
   let wholeCount = 0;
   let wholeAdvancePt = 0;
+  // The window of `windowSpan`: a prefix is windowAdvancePt plus the text from
+  // windowStart. `read` holds the boundaries read in it, in ascending order.
+  let windowSpan: TextShapeSpan | undefined;
+  let windowStart = 0;
+  let windowAdvancePt = 0;
+  let read: { boundary: number; advancePt: number }[] = [];
   const prefixAdvance = (boundary: number): number => {
     if (request.measure === false || boundary <= 0) return 0;
     const retained = prefixAdvances.get(boundary);
@@ -1554,8 +1574,8 @@ export function contextualPrefixReader(
     let advancePt = wholeAdvancePt;
     const span = spans[wholeCount];
     if (span && boundary > span.start) {
-      const prefixRequest: Readonly<GlyphMeasureRequest> = {
-        text: span.text.slice(0, boundary - span.start),
+      const requestOf = (start: number, end: number): Readonly<GlyphMeasureRequest> => ({
+        text: span.text.slice(start - span.start, end - span.start),
         fontRoute: span.fontRoute,
         fontSizePt: request.fontSizePt,
         weight: span.font.weight,
@@ -1563,9 +1583,27 @@ export function contextualPrefixReader(
         letterSpacingPt: request.letterSpacingPt ?? 0,
         kerning: wordArabicTextKerned(span.text) ? true : request.kerning,
         ...(request.baseDirection !== undefined ? { baseDirection: request.baseDirection } : {}),
-      };
+      });
+      if (windowSpan !== span || boundary < windowStart || boundary === exactBoundary) {
+        windowSpan = span;
+        windowStart = span.start;
+        windowAdvancePt = 0;
+        read = [];
+      } else if (boundary - windowStart > PREFIX_WINDOW_UNITS) {
+        const last = read.at(-1);
+        let from = read.length - 1;
+        while (last && from >= 0 && read[from]!.boundary > last.boundary - PREFIX_CONTEXT_UNITS) from -= 1;
+        if (last && from >= 0 && last.boundary <= boundary) {
+          windowStart = read[from]!.boundary;
+          windowAdvancePt = last.advancePt - measureContextualPrefix(requestOf(windowStart, last.boundary)).advancePt;
+          read = [last];
+        }
+      }
+      const prefixRequest = requestOf(windowStart, boundary);
       const measuredPrefix = measureContextualPrefix(prefixRequest);
-      advancePt += measuredPrefix.advancePt;
+      const inSpanPt = windowAdvancePt + measuredPrefix.advancePt;
+      if (boundary > (read.at(-1)?.boundary ?? span.start)) read.push({ boundary, advancePt: inSpanPt });
+      advancePt += inSpanPt;
       onMeasured?.(boundary, span, prefixRequest, measuredPrefix);
     }
     // One boundary is the trailing edge of one cluster and the leading
@@ -2769,7 +2807,7 @@ export function createTextLayoutService(input: TextLayoutServiceInput): TextLayo
                   }),
                 });
               }
-            });
+            }, nativePrefixEnd);
           const selected: Array<{ start: number; end: number }> = [];
           if (request.clusterGeometry === 'spaces') {
             // Scalar spaces need not start a grapheme (Prepend + SPACE).

@@ -1505,6 +1505,7 @@ fn push_shape_checked(
         anchor_tag: Some(DrawingAnchorTag::TwoCellAnchor),
         anchor_ext_cx: None,
         anchor_ext_cy: None,
+        quarter_turned: false,
         shapes: vec![shape],
     });
     Ok(())
@@ -1596,6 +1597,7 @@ fn push_image(
         rotation: (rotation != 0.0).then_some(rotation),
         flip_h: mirror.contains("horizontal").then_some(true),
         flip_v: mirror.contains("vertical").then_some(true),
+        quarter_turned: false,
         image_path,
         mime_type,
         svg_image_path: raster

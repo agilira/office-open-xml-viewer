@@ -636,6 +636,10 @@ export interface ShapeAnchor {
    *  for twoCellAnchor and for a missing or unparsable attribute. */
   anchorExtCx?: number;
   anchorExtCy?: number;
+  /** The anchor holds the box of the object after a quarter turn, as Office
+   *  stores it at 45 to below 135 and 225 to below 315 degrees: the object's
+   *  own box has the same centre, with width and height exchanged. */
+  quarterTurned?: boolean;
   shapes: ShapeInfo[];
 }
 
@@ -910,6 +914,10 @@ export interface ImageAnchor {
    *  anchor-level display size. Absent for twoCellAnchor. */
   anchorExtCx?: number;
   anchorExtCy?: number;
+  /** The anchor holds the box of the object after a quarter turn, as Office
+   *  stores it at 45 to below 135 and 225 to below 315 degrees: the object's
+   *  own box has the same centre, with width and height exchanged. */
+  quarterTurned?: boolean;
   /** `<xdr:pic><xdr:spPr><a:xfrm><a:ext cx cy>` in EMU: the raw child
    *  transform extent. 0 = unavailable. */
   nativeExtCx: number;

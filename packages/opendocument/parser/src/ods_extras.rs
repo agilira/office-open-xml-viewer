@@ -791,6 +791,7 @@ fn cf_rule_with(
                 hide_value: node.attribute((NS_CALCEXT, "show-value")) == Some("false"),
                 active_formula: None,
                 ext_threshold_formula: false,
+                axis: None,
                 stop_if_true: false,
             })
         }

@@ -555,10 +555,9 @@ export function symbolCodeCoverage(
 
 /** The comparison for a canvas without a conclusive route: a drawn code
  *  measures differently from itself in a deliberately absent family, and from a
- *  missing glyph in the same font. The first alone passes for any installed face
- *  on a Node canvas, which places the box of a glyph the face lacks by the
- *  face's own metrics. The second alone passes for a glyph that another host
- *  font supplies. */
+ *  missing glyph in the same font. A Node canvas places the box of a glyph the
+ *  face lacks by the face's own metrics, so the same box at another height is
+ *  the same glyph of another host font. The second alone passes for such one. */
 function createMissingFaceProbe(ctx: AnyCtx, family: string, styleWeight: string): (text: string) => boolean {
   const geometry = (prefix: string, text: string) => {
     ctx.font = `${styleWeight}${PROBE_EM}px ${prefix}${quoteCssFontFamily(MISSING_CONTROL_FAMILY)}, serif`;
@@ -566,10 +565,12 @@ function createMissingFaceProbe(ctx: AnyCtx, family: string, styleWeight: string
     return [m.width, m.actualBoundingBoxAscent, m.actualBoundingBoxDescent, m.actualBoundingBoxLeft, m.actualBoundingBoxRight];
   };
   const same = (a: number[], b: number[]) => a.every((value, index) => Object.is(value, b[index]));
+  const sameGlyph = (a: number[], b: number[]) => [a[0]! - b[0]!, a[1]! + a[2]! - b[1]! - b[2]!, a[3]! - b[3]!, a[4]! - b[4]!]
+    .every((difference) => Math.abs(difference) < 1e-3);
   let undrawn: number[] | undefined;
   return (text) => {
     const selected = geometry(`${family}, `, text);
-    return !same(selected, geometry('', text)) && !same(selected, undrawn ??= geometry(`${family}, `, UNDRAWN));
+    return !sameGlyph(selected, geometry('', text)) && !same(selected, undrawn ??= geometry(`${family}, `, UNDRAWN));
   };
 }
 

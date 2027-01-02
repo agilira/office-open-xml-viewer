@@ -36,6 +36,14 @@ retained_struct!(CellRange {
 });
 
 retained_struct!(CfIcon { icon_set, icon_id });
+retained_struct!(DataBarAxis {
+    position,
+    direction,
+    color,
+    negative_color,
+    border,
+    negative_border
+});
 
 impl RetainedBytes for CfRule {
     fn heap_bytes(&self) -> u64 {
@@ -81,6 +89,7 @@ impl RetainedBytes for CfRule {
                 gradient,
                 active_formula,
                 ext_threshold_formula,
+                axis,
                 hide_value,
                 stop_if_true,
             } => 0u64
@@ -92,6 +101,7 @@ impl RetainedBytes for CfRule {
                 .saturating_add(gradient.heap_bytes())
                 .saturating_add(active_formula.heap_bytes())
                 .saturating_add(ext_threshold_formula.heap_bytes())
+                .saturating_add(axis.heap_bytes())
                 .saturating_add(hide_value.heap_bytes())
                 .saturating_add(stop_if_true.heap_bytes()),
             Self::Top10 {
@@ -269,6 +279,7 @@ retained_struct!(ImageAnchor {
     rotation,
     flip_h,
     flip_v,
+    quarter_turned,
     image_path,
     mime_type,
     svg_image_path,
@@ -452,6 +463,7 @@ retained_struct!(ShapeAnchor {
     anchor_tag,
     anchor_ext_cx,
     anchor_ext_cy,
+    quarter_turned,
     shapes
 });
 

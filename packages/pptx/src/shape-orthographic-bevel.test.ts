@@ -465,8 +465,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))('shape bevel and camera 
         const data = await render(element(shape), 400, 1, width, dpr);
         const side = width * dpr, bounds = [side, -1];
         for (let i = 0; i < data.length; i += 4) {
-          // The blue front is distinct from the neutral extrusion walls.
-          if (data[i] > 150 || data[i + 2] < 150) continue;
+          // The blue front is distinct from the neutral extrusion walls, whose
+          // smoothed edges are any grey.
+          if (data[i] > 150 || data[i + 2] < 150 || data[i + 2] - data[i] < 30) continue;
           const x = i / 4 % side;
           bounds[0] = Math.min(bounds[0], x); bounds[1] = Math.max(bounds[1], x);
         }

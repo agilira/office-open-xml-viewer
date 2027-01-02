@@ -659,6 +659,21 @@ impl PackageSession {
         self.entry_index(path).is_some()
     }
 
+    /// Let `name` name the part `part` too, and the relationships of `part`
+    /// those of `name`, in place of any left over from a part of that name.
+    pub(crate) fn name_part(&mut self, part: &str, name: &str) -> bool {
+        let Some(index) = self.entry_index(part) else {
+            return false;
+        };
+        let relationships = self.entry_index(&crate::rels::relationship_part_path(part));
+        self.by_name.entry(name.to_string()).or_insert(index);
+        if let Some(index) = relationships {
+            self.by_name
+                .insert(crate::rels::relationship_part_path(name), index);
+        }
+        true
+    }
+
     /// Whether the package contains this exact ZIP item name. Used for
     /// physical items whose name is fixed octet-for-octet, such as the Media
     /// Types stream `[Content_Types].xml` (Part 2 §7.3.7), which is not a part.
@@ -971,6 +986,11 @@ impl PackageSessionHandle {
     /// Part 2 §6.2.2.3).
     pub fn contains_entry(&self, path: &str) -> bool {
         self.inner.borrow().contains_entry(path)
+    }
+
+    /// Let `name` name the part `part` too; `false` when there is no such part.
+    pub(crate) fn name_part(&self, part: &str, name: &str) -> bool {
+        self.inner.borrow_mut().name_part(part, name)
     }
 
     /// Whether the package contains this exact ZIP item name.

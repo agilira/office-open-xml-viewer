@@ -30,7 +30,7 @@ import {
   pushFloatRect,
   registerFrameFloat,
 } from '../frame-geometry.js';
-import type { PageStoryTableExclusion } from './header-footer-reserve.js';
+import type { PageStoryDrawingExclusion, PageStoryTableExclusion } from './header-footer-reserve.js';
 import { translateTableLayout } from './retained-geometry-translation.js';
 import { resolveFloatingTableBoxPt } from '../float-table-geometry.js';
 import { xContainer, yContainer, resolveAnchorX, resolveAnchorY } from '../anchor-geometry.js';
@@ -3908,13 +3908,33 @@ function registerBodyPageStoryTables(
     overlap: headerFooterTextWrapsTables ? overlap : 'overlap',
   }));
   for (const entry of entries) pageStoryTableEntries.add(entry);
-  const { coordinateSpace, flowDomainId, entries: baseEntries } = sessionState.floatRegistry;
+  commitPageStoryEntries(context, entries);
+}
+
+function commitPageStoryEntries(
+  context: BodySessionDependencies, entries: readonly FloatRegistryEntryPt[],
+): void {
+  const { coordinateSpace, flowDomainId, entries: baseEntries, nextParagraphId } = context.sessionState.floatRegistry;
   commitBodyFlowRegistryDelta(context, {
     floats: {
-      coordinateSpace, flowDomainId, baseEntries, baseNextParagraphId: firstParagraphId,
-      nextParagraphId: firstParagraphId + entries.length, entries: Object.freeze(entries),
+      coordinateSpace, flowDomainId, baseEntries, baseNextParagraphId: nextParagraphId,
+      nextParagraphId: nextParagraphId + entries.length, entries: Object.freeze(entries),
     },
   });
+}
+
+/** WORD_HEADER_ANCHOR_WRAP: body text wraps around the drawings of the page's
+ * header. They are registered as frames: text wraps around their box or
+ * outline, while the DrawingML overlap rules of §20.4.2.3 stay among the
+ * drawings of one story. Tables keep their place, as at a drawing of the body. */
+function registerBodyPageStoryDrawings(
+  context: BodySessionDependencies,
+  drawings: readonly PageStoryDrawingExclusion[],
+): void {
+  const firstParagraphId = context.sessionState.floatRegistry.nextParagraphId;
+  commitPageStoryEntries(context, drawings.map(({ id, ...drawing }, index): FloatRegistryEntryPt => Object.freeze({
+    kind: 'frame', linesOnly: true, occurrenceId: id, exclusionId: id, paragraphId: firstParagraphId + index, ...drawing,
+  })));
 }
 
 function captureBodyPageAcquisition(context: BodySessionDependencies): () => void {
@@ -4033,7 +4053,11 @@ function commitBodyFlowRegistryDelta(
           kind: 'table',
           tableOverlap: entry.overlap,
         }
-      : { ...core, kind: entry.kind, ...(entry.kind === 'frame' && entry.dropCap ? { dropCap: true as const } : {}) };
+      : entry.kind === 'shape' ? { ...core, kind: 'shape' } : {
+          ...core, kind: 'frame',
+          ...(entry.dropCap ? { dropCap: true as const } : {}),
+          ...(entry.linesOnly ? { linesOnly: true as const } : {}),
+        };
   });
   if (delta.floats) {
     state.floats.push(...retainedFloats);
@@ -4799,6 +4823,7 @@ function openConcreteBodyLayoutSession(
       return resetBodyPageAcquisition(sessionDependencies, next);
     },
     registerPageStoryTables: (tables) => registerBodyPageStoryTables(sessionDependencies, tables),
+    registerPageStoryDrawings: (drawings) => registerBodyPageStoryDrawings(sessionDependencies, drawings),
     capturePageAcquisition: () => captureBodyPageAcquisition(sessionDependencies),
     moveAcquisitionCursor: (next) =>
       setBodyAcquisitionLocation(services, state, sessionState, next),

@@ -36,6 +36,7 @@ export interface CellAnchorSizeFacts {
   readonly anchorTag?: DrawingAnchorTag;
   readonly anchorExtCx?: number;
   readonly anchorExtCy?: number;
+  readonly quarterTurned?: boolean;
 }
 
 /** The single axis operation the resolver needs: scaled sheet-space px of the
@@ -66,7 +67,8 @@ export interface SheetAnchorRect {
 }
 
 /**
- * Resolve an anchor's sheet-space display rectangle. Picture paint, shape-group
+ * Resolve the sheet-space rectangle of an anchored object before its own
+ * rotation. Picture paint, shape-group
  * paint, element hit/outline projection, and render culling/decode sizing all
  * call this one function so they always agree on the same rectangle.
  *
@@ -89,8 +91,25 @@ export interface SheetAnchorRect {
  *   Library validity policy for this new metadata: a missing or zero component
  *   yields a non-positive, non-renderable rectangle. No fallback is guessed.
  * - Any other tag value uses `from`/`to`. No kind is inferred from geometry.
+ *
+ * With `quarterTurned` all of these describe the box after a quarter turn, so
+ * the result has its centre, with width and height exchanged.
  */
 export function resolveCellAnchorRect(
+  anchor: CellAnchorSizeFacts,
+  colAxis: CellAnchorAxis,
+  rowAxis: CellAnchorAxis,
+  scale: number,
+  retainedInitialExtent?: RetainedAnchorExtent,
+): SheetAnchorRect {
+  const stored = resolveStoredAnchorRect(anchor, colAxis, rowAxis, scale, retainedInitialExtent);
+  if (!anchor.quarterTurned) return stored;
+  const { x, y, width, height } = stored;
+  return { x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width };
+}
+
+/** The rectangle as the anchor stores it; see {@link resolveCellAnchorRect}. */
+export function resolveStoredAnchorRect(
   anchor: CellAnchorSizeFacts,
   colAxis: CellAnchorAxis,
   rowAxis: CellAnchorAxis,
@@ -119,9 +138,11 @@ function fixedExtentEmu(
   retained: RetainedAnchorExtent | undefined,
 ): { cx: number; cy: number } | null {
   if (anchor.anchorTag === undefined) {
-    return usesNativeOneCellExtent(anchor)
-      ? { cx: anchor.nativeExtCx as number, cy: anchor.nativeExtCy as number }
-      : null;
+    if (!usesNativeOneCellExtent(anchor)) return null;
+    // The native extent is that of the object itself, not of the stored box.
+    const cx = anchor.nativeExtCx as number;
+    const cy = anchor.nativeExtCy as number;
+    return anchor.quarterTurned ? { cx: cy, cy: cx } : { cx, cy };
   }
   if (anchor.anchorTag === 'oneCellAnchor') {
     return { cx: anchor.anchorExtCx ?? 0, cy: anchor.anchorExtCy ?? 0 };

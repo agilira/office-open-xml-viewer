@@ -767,6 +767,10 @@ describe('the paint of a piece that holds several runs', () => {
         placement.kind === 'text' ? [placement.text, placement.origin, placement.bounds, placement.color,
           placement.clusters.map((cluster) => [cluster.range, cluster.offset, cluster.advancePt]),
           placement.paintOps.map((operation) => [operation.text, operation.range, operation.offset])] : placement.kind));
+    const probe = new Canvas(100, 100).getContext('2d');
+    probe.font = '40px serif';
+    probe.fillText('\u3099', 50, 60);
+    const markHasInk = probe.getImageData(0, 0, 100, 100).data.some((value) => value > 0);
     for (const [name, parts, options, build = plain(parts)] of cases) {
       const apartAt = units(parts);
       for (const base of [props, '']) {
@@ -788,7 +792,8 @@ describe('the paint of a piece that holds several runs', () => {
         }
         // (An indicator is drawn in the colours of its own glyph.)
         // (And the floored letters lie under the last, as they did.)
-        if (!/indicators|hidden|floored/u.test(name)) expect(red, `${name} red`).toBeGreaterThan(0);
+        // (A host face may draw nothing for a mark that stands alone.)
+        if (!/indicators|hidden|floored/u.test(name) && !(name.endsWith('mark') && !markHasInk)) expect(red, `${name} red`).toBeGreaterThan(0);
         expect((await painted(split, options)).map((entry) => entry.replace(/@.*$/u, '')), `${name} paint`)
           .toEqual((await painted(apart, options)).map((entry) => entry.replace(/@.*$/u, '')));
       }

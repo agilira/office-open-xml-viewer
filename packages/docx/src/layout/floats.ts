@@ -37,6 +37,8 @@ export type FloatPlacementParticipant =
       /** §17.18.104 framePr wrap projected by `frameWrapExclusionMode`, as on
        * FloatRegistryEntryPt; absent projects square. */
       readonly exclusionMode?: 'square' | 'topAndBottom';
+      /** FloatRegistryEntryPt.linesOnly. */
+      readonly linesOnly?: true;
     }>;
 
 export type FloatAvoidance =
@@ -91,6 +93,7 @@ export function floatRegistryParticipant(
       ...core,
       kind: 'frame',
       ...(entry.exclusionMode ? { exclusionMode: entry.exclusionMode } : {}),
+      ...(entry.linesOnly ? { linesOnly: true as const } : {}),
     };
   }
   return { ...core, kind: 'drawingml' };
@@ -135,7 +138,7 @@ export function floatRectParticipant(
   }
   // A frame's FloatRect `mode` is its frameWrapExclusionMode projection.
   return float.kind === 'frame'
-    ? { ...core, kind: 'frame', exclusionMode: float.mode }
+    ? { ...core, kind: 'frame', exclusionMode: float.mode, ...(float.linesOnly ? { linesOnly: true as const } : {}) }
     : { ...core, kind: 'drawingml' };
 }
 
@@ -431,13 +434,14 @@ function blockFlowExclusionInterval(
     // resumes below it; around (square) leaves the remaining line space,
     // which a block cannot share (ordinary-block policy, as for tables), so
     // only a block that itself overlaps the frame is moved.
-    case 'frame': return (blocker.exclusionMode ?? 'square') === 'topAndBottom'
+    case 'frame': return blocker.linesOnly ? null : (blocker.exclusionMode ?? 'square') === 'topAndBottom'
       ? {
           startPt: Math.min(input.flowBandStartPt, own.startPt),
           endPt: Math.max(input.flowBandEndPt, own.endPt),
         }
       : own;
-    // DrawingML objects keep their established paragraph-line wrap only.
+    // DrawingML objects, those of the header (linesOnly) too, keep their
+    // established paragraph-line wrap only.
     case 'drawingml': return null;
   }
 }

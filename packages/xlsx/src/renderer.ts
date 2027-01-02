@@ -63,7 +63,7 @@ import type { GridAxisGeometry } from './internal/grid-axis-geometry.js';
 import { resolveWorksheetAnchorRect } from './internal/initial-anchor-sizes.js';
 import { isOptionalImageUnavailable } from './internal/optional-image-fallback.js';
 import { getWorksheetPolicy, inheritWorksheetPolicy } from './worksheet-policy-context.js';
-import { rotatedImageBounds } from './internal/image-anchor-transform.js';
+import { rotatedImageBounds, shapeGroupBounds } from './internal/image-anchor-transform.js';
 import {
   colWidthToPx,
   pxToColWidth,
@@ -93,7 +93,7 @@ import {
 import {
   tableRunFontColor, styleFontColor, richRunsWithTableColor, layeredCellFont,
 } from './render/table-style.js';
-import { fillDataBar, cellIconPad, paintCellIcon } from './render/conditional-format-visuals.js';
+import { paintDataBar, cellIconPad, paintCellIcon } from './render/conditional-format-visuals.js';
 import { drawCommentMarker } from './render/comment-marker.js';
 
 export {
@@ -197,9 +197,12 @@ export function blipEffectFramePt(frame?: XlsxPictureEffectFrame): { widthPt: nu
 /** Effect frame of a top-level picture anchor. */
 export function imageAnchorEffectFrame(anchor: ImageAnchor): XlsxPictureEffectFrame {
   const native = anchor.nativeExtCx > 0 && anchor.nativeExtCy > 0;
+  const [anchorCx, anchorCy] = anchor.quarterTurned
+    ? [anchor.anchorExtCy, anchor.anchorExtCx]
+    : [anchor.anchorExtCx, anchor.anchorExtCy];
   return {
-    cx: native ? anchor.nativeExtCx : anchor.anchorExtCx ?? 0,
-    cy: native ? anchor.nativeExtCy : anchor.anchorExtCy ?? 0,
+    cx: native ? anchor.nativeExtCx : anchorCx ?? 0,
+    cy: native ? anchor.nativeExtCy : anchorCy ?? 0,
     srcRect: anchor.srcRect ?? null,
     rotation: anchor.rotation ?? 0,
     flipH: anchor.flipH ?? false,
@@ -890,11 +893,7 @@ function renderQuadrant(
     if (!paintCellPatternFill(ctx, effectiveFill, aCx, aCy, cW, cH) && styleFormat?.fill) {
       paintCellPatternFill(ctx, styleFormat.fill, aCx, aCy, cW, cH);
     }
-    if (cf.dataBar && cf.dataBar.ratio > 0) {
-      const bInset = 2;
-      const bW = Math.max(0, (cW - bInset * 2) * cf.dataBar.ratio);
-      fillDataBar(ctx, cf.dataBar.color, aCx + bInset, aCy + bInset, bW, cH - bInset * 2, cf.dataBar.gradient);
-    }
+    if (cf.dataBar) paintDataBar(ctx, cf.dataBar, aCx, aCy, cW, cH);
     // Defer this off-screen-anchored merge's border too: its in-viewport span
     // is exposed to the same gridline overpaint (left-column cells in the
     // covered rows stroke their right gridline over it in the main loop). Note
@@ -1184,13 +1183,7 @@ function renderQuadrant(
         drawCommentMarker(ctx, cx, cy, cellW, cellH);
       }
 
-      // DataBar (drawn inside the cell, left-anchored). Excel 2010+ renders
-      // these with a horizontal gradient by default.
-      if (cf.dataBar && cf.dataBar.ratio > 0) {
-        const barInset = 2;
-        const barW = Math.max(0, (cellW - barInset * 2) * cf.dataBar.ratio);
-        fillDataBar(ctx, cf.dataBar.color, cx + barInset, cy + barInset, barW, cellH - barInset * 2, cf.dataBar.gradient);
-      }
+      if (cf.dataBar) paintDataBar(ctx, cf.dataBar, cx, cy, cellW, cellH);
 
       // Sparkline (Office 2010 x14:sparklineGroup). Drawn after the cell
       // background but before borders / text so borders frame the sparkline
@@ -2146,8 +2139,9 @@ function cellCanGrowAutomaticRow(
  * ECMA-376 Part 1 §18.3.1.73 defines `customHeight` only as the fact that a row
  * was manually sized and defines `ht` as the point height; it does not specify
  * an auto-fit formula. Office behavior therefore supplies the limited
- * compatibility contract here: explicit/hidden heights win, merged cells do not
- * drive auto-fit, and unmerged cells use
+ * compatibility contract here: explicit/hidden heights win, a cell merged within
+ * the row counts with one line of its largest font (Excel neither wraps it nor
+ * turns it here), one merged over rows does not count, and unmerged cells use
  * the exact same Canvas wrapping, rich-run line metrics, font fallback, and
  * rotation geometry as cell paint. Only text that breaks lines
  * (cellBreaksLines) has more than one: a number is one line. A cell without a
@@ -2189,6 +2183,8 @@ export function applyAutoRowHeights(
     getSheetRenderCache(worksheet, styles);
   beginCfPass(cfContext);
   const heightRules = textRules(cfContext, styles.dxfs ?? []);
+  const mergedWithinRow = new Set((worksheet.mergeCells ?? [])
+    .filter(({ top, bottom }) => top === bottom).map(({ top, left }) => `${top}:${left}`));
   const derived = new Map<number, number>();
   let changed = false;
   ctx.save();
@@ -2207,10 +2203,15 @@ export function applyAutoRowHeights(
       let requiredPx = leastHeightPx;
       for (const cell of row.cells) {
         const key = `${row.index}:${cell.col}`;
-        if (mergeAnchorSet.has(key) || mergeSkipSet.has(key)) continue;
+        const merged = mergeAnchorSet.has(key);
+        if (mergeSkipSet.has(key) || (merged && !mergedWithinRow.has(key))) continue;
         const { font, xf } = resolveXf(styles, cell.styleIndex ?? 0);
-        if (cell.value.type === 'empty') {
-          const lineHeightPx = vMetricPx(font.size, 1, 1.2);
+        if (merged || cell.value.type === 'empty') {
+          const runs = cell.value.type === 'text' ? cell.value.runs ?? [] : [];
+          const size = runs.length
+            ? runs.reduce((largest, run) => Math.max(largest, applyRunFont(font, run).size), 0)
+            : font.size;
+          const lineHeightPx = vMetricPx(size, 1, 1.2);
           if (lineHeightPx > defaultFontLineHeightPx) requiredPx = Math.max(requiredPx, lineHeightPx + 2);
           continue;
         }
@@ -2865,29 +2866,39 @@ export function renderViewport(
     }
   }
 
-  // ── Anchored DrawingML objects, in authored z-order ───────────
+  // ── Anchored objects, in authored z-order ─────────────────────
+  // Each pane is its own window onto the sheet, so an object over a freeze
+  // line shows in every pane it covers, each part at that pane's scroll.
+  const drawingPanes: DrawingPane[] = [
+    { row: startRow, col: startCol, offsetX: scrollOffsetX, offsetY: scrollOffsetY, x: scrollAreaX, y: scrollAreaY, w: scrollAreaW, h: scrollAreaH },
+  ];
+  if (freezeCols > 0) drawingPanes.push({ row: startRow, col: 1, offsetX: 0, offsetY: scrollOffsetY, x: cellAreaX, y: scrollAreaY, w: frozenW, h: scrollAreaH });
+  if (freezeRows > 0) drawingPanes.push({ row: 1, col: startCol, offsetX: scrollOffsetX, offsetY: 0, x: scrollAreaX, y: cellAreaY, w: scrollAreaW, h: frozenH });
+  if (freezeRows > 0 && freezeCols > 0) drawingPanes.push({ row: 1, col: 1, offsetX: 0, offsetY: 0, x: cellAreaX, y: cellAreaY, w: frozenW, h: frozenH });
   drawingPassFaces = shapePaintingFaces();
   try {
-    renderAnchoredDrawings(
-      ctx, worksheet, colAxis, rowAxis, opts.loadedImages, cs,
-      startRow, startCol, scrollOffsetX, scrollOffsetY,
-      scrollAreaX, scrollAreaY, scrollAreaW, scrollAreaH,
-      worksheet.rightToLeft === true, canvasW, opts.threeD, opts.regionMap, opts.chartEx, cjkFallback, regionalFormat
-    );
+    for (const pane of drawingPanes) {
+      renderAnchoredDrawings(
+        ctx, worksheet, colAxis, rowAxis, opts.loadedImages, cs,
+        pane.row, pane.col, pane.offsetX, pane.offsetY,
+        pane.x, pane.y, pane.w, pane.h,
+        worksheet.rightToLeft === true, canvasW, opts.threeD, opts.regionMap, opts.chartEx, cjkFallback, regionalFormat
+      );
+    }
   } finally {
     drawingPassFaces = undefined;
   }
 
   // ── Anchored slicers (Office 2010+ pivot/table filter buttons) ──
   if (!chartSheet && worksheet.slicers && worksheet.slicers.length > 0) {
-    renderSlicers(
-      ctx, worksheet, colAxis, rowAxis, cs,
-      startRow, startCol,
-      scrollOffsetX, scrollOffsetY,
-      scrollAreaX, scrollAreaY,
-      scrollAreaW, scrollAreaH,
-      worksheet.rightToLeft === true, canvasW, cjkFallback,
-    );
+    for (const pane of drawingPanes) {
+      renderSlicers(
+        ctx, worksheet, colAxis, rowAxis, cs,
+        pane.row, pane.col, pane.offsetX, pane.offsetY,
+        pane.x, pane.y, pane.w, pane.h,
+        worksheet.rightToLeft === true, canvasW, cjkFallback,
+      );
+    }
   }
 
   // ── Row/col headers (drawn last, always on top) ──────────────
@@ -3152,6 +3163,14 @@ type AnchoredDrawing =
  * synchronous, so the faces of the document cannot change during it. */
 let drawingPassFaces: ReturnType<typeof shapePaintingFaces> | undefined;
 
+/** One freeze pane: its first row and column, how far that cell is scrolled
+ *  out, and its place on the canvas. */
+interface DrawingPane {
+  row: number; col: number;
+  offsetX: number; offsetY: number;
+  x: number; y: number; w: number; h: number;
+}
+
 /** Paint worksheet drawing objects in their DrawingML document order.
  *
  * ECMA-376 §20.5.2.35 defines the worksheet drawing as an ordered sequence;
@@ -3413,8 +3432,9 @@ function renderShapeGroups(
     // the group rectangle; such groups are not culled by that rectangle.
     const shapes = onlyShape ? [onlyShape] : anchor.shapes;
     const effectLeaf = shapes.some(shape => shape.geom?.type === 'image' && blipEffectsMayExtendCoverage(shape.geom.blipEffects ?? []));
-    if (!effectLeaf && (canvasX + w < clipX || canvasX > clipX + scrollAreaW)) continue;
-    if (!effectLeaf && (canvasY + h < scrollAreaY || canvasY > scrollAreaY + scrollAreaH)) continue;
+    const bounds = shapeGroupBounds({ x: canvasX, y: canvasY, width: w, height: h }, shapes);
+    if (!effectLeaf && (bounds.x + bounds.width < clipX || bounds.x > clipX + scrollAreaW)) continue;
+    if (!effectLeaf && (bounds.y + bounds.height < scrollAreaY || bounds.y > scrollAreaY + scrollAreaH)) continue;
 
     for (const shape of shapes) {
       const sx = canvasX + shape.x * w;
@@ -5570,8 +5590,8 @@ function renderCharts(
     const cx = sheetAnchoredRectX(logicalCx, cw, canvasW, rtl);
     const cy = scrollAreaY + (shY1 - scrollOriginSheetY) - scrollOffsetY;
 
-    if (cx + cw < clipX || cx > clipX + scrollAreaW) continue;
-    if (cy + ch < scrollAreaY || cy > scrollAreaY + scrollAreaH) continue;
+    if (cx + cw <= clipX || cx >= clipX + scrollAreaW) continue;
+    if (cy + ch <= scrollAreaY || cy >= scrollAreaY + scrollAreaH) continue;
 
     ctx.save();
     ctx.beginPath();

@@ -986,6 +986,7 @@ fn databar(
             active_formula: None,
             // BIFF has no linked x14 extension facts.
             ext_threshold_formula: false,
+            axis: None,
             stop_if_true: false,
         },
         end,

@@ -9,7 +9,6 @@
 import { elideToWidth } from './text-elide.js';
 
 const BREAK = /\r\n|\r|\n/;
-const OUTER_BREAKS = /^(?:\r\n|\r|\n)+|(?:\r\n|\r|\n)+$/g;
 
 /** Line pitch for stacked axis tick-label lines: the pitch the wrapped column
  *  and ChartEx category labels already use (font size + 2 px). */
@@ -17,12 +16,25 @@ export function axisLabelLineHeightPx(fontPx: number): number {
   return fontPx + 2;
 }
 
+const isBreak = (text: string, at: number): boolean => text[at] === '\r' || text[at] === '\n';
+
+// Two walks, not a pattern: `\r\n` also reads as `\r` then `\n`, and a pattern
+// that allows both tries every mix of the two for a run that does not end the
+// text. 40 breaks in one label of a file held the page for hours.
+function withoutOuterBreaks(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && isBreak(text, start)) start += 1;
+  while (end > start && isBreak(text, end - 1)) end -= 1;
+  return text.slice(start, end);
+}
+
 /** The authored lines of `text`. Text without a break is returned unchanged as
  *  one line. Leading/trailing breaks are trimmed (as `wrapMeasuredText` trims
  *  outer whitespace); interior blank lines are kept. */
 export function authoredTextLines(text: string): string[] {
   if (!BREAK.test(text)) return [text];
-  return text.replace(OUTER_BREAKS, '').split(BREAK);
+  return withoutOuterBreaks(text).split(BREAK);
 }
 
 /** Number of authored lines in `text` (1 for text without a break). */

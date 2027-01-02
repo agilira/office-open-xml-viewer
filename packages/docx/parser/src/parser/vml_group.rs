@@ -497,16 +497,14 @@ fn acquire_typed_leaf(
     }
     // Device/EMU formula values describe the final extent, whereas
     // path coordinates still belong to the shape's local coordsize.
-    let unit = transform.apply_rect(DrawingRect {
-        x: 0.0,
-        y: 0.0,
-        width: 1.0,
-        height: 1.0,
-        rotation_degrees: 0.0,
-        flip_h: false,
-        flip_v: false,
-    });
-    let physical_scale = (unit.width, unit.height);
+    let flip = vml_css_str(style, "flip").unwrap_or_default();
+    // The rule of child_scale was measured for DrawingML groups; that Office
+    // stretches a VML group alike is an extension of it.
+    let physical_scale = transform.child_scale(
+        vml_css_rotation_deg(style),
+        flip.contains('x'),
+        flip.contains('y'),
+    );
     let Some(mut shape) = parse_vml_shape(
         style_map,
         num_map,
@@ -683,6 +681,26 @@ mod tests {
                 );
                 assert_eq!((shape.width_pt, shape.height_pt), (20.0, 60.0));
             }
+        }
+    }
+
+    #[test]
+    fn a_stretched_group_lengthens_a_bar_that_stands_upright_by_its_turn() {
+        // Twice as wide and three times as high as its coordinates.
+        for (rotation, size) in [(0, (40.0, 30.0)), (90, (60.0, 20.0)), (180, (40.0, 30.0))] {
+            let (group, diagnostics) = parse(&format!(
+                r#"<v:group style="width:200pt;height:300pt" coordsize="100,100">
+                  <v:rect style="left:40;top:30;width:20;height:10;rotation:{rotation}"/>
+                </v:group>"#
+            ));
+            assert!(diagnostics.is_empty());
+            let DocRun::Shape(shape) = &children(&group)[0] else {
+                panic!("shape")
+            };
+            assert_eq!((shape.width_pt, shape.height_pt), size, "{rotation}");
+            // The centre stays where the group puts it.
+            assert_eq!(shape.anchor_x_pt + size.0 / 2.0, 100.0);
+            assert_eq!(shape.anchor_y_pt + size.1 / 2.0, 105.0);
         }
     }
 

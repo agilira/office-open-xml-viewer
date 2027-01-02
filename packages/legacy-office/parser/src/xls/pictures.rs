@@ -275,6 +275,22 @@ impl ResolvedPictures {
                 let image_path = key(value.store_index, budget)?;
                 let mime = ooxml_common::blip::mime_from_ext(value.extension);
                 charge(budget, mime.len() + value.edit_as.len())?;
+                // The same two rules as for shapes (`shapes::drawing_rect`): one
+                // flip reverses the stored angle, and the anchor holds the
+                // turned box of a picture at about a quarter turn.
+                let degrees = value.rotation as f64 / 60000.0;
+                let rotation = if value.flip_h != value.flip_v {
+                    -degrees
+                } else {
+                    degrees
+                };
+                let quarter_turned =
+                    ooxml_common::drawing::stores_turned_box(rotation, value.flip_h, value.flip_v);
+                let (native_ext_cx, native_ext_cy) = if quarter_turned {
+                    (value.cy, value.cx)
+                } else {
+                    (value.cx, value.cy)
+                };
                 anchors.push(xlsx_model::ImageAnchor {
                     // OfficeArt document order, shared with charts and
                     // shapes, not an artificial XML byte offset.
@@ -292,9 +308,10 @@ impl ResolvedPictures {
                     anchor_tag: None,
                     anchor_ext_cx: None,
                     anchor_ext_cy: None,
-                    native_ext_cx: value.cx,
-                    native_ext_cy: value.cy,
-                    rotation: (value.rotation != 0).then_some(value.rotation as f64 / 60000.0),
+                    native_ext_cx,
+                    native_ext_cy,
+                    quarter_turned,
+                    rotation: (value.rotation != 0).then_some(rotation),
                     flip_h: value.flip_h.then_some(true),
                     flip_v: value.flip_v.then_some(true),
                     image_path,
@@ -509,10 +526,12 @@ mod tests {
         assert_eq!(
             (first.native_ext_cx, first.native_ext_cy),
             (
-                2 * column + first.to_col_off - first.from_col_off,
-                3 * row + first.to_row_off - first.from_row_off
+                // Turned by 90 degrees: the picture is as wide as its anchor is high.
+                3 * row + first.to_row_off - first.from_row_off,
+                2 * column + first.to_col_off - first.from_col_off
             )
         );
+        assert!(first.quarter_turned);
         assert_eq!(first.edit_as.as_deref(), Some("oneCell"));
         assert_eq!(first.image_path, "legacy-xls/image/1");
         // OfficeArt document order is the paint order.

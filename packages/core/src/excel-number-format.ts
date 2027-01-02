@@ -106,6 +106,20 @@ function testCondition(cond: SectionCondition, num: number): boolean {
   }
 }
 
+/** A section whose own condition takes negative values alone formats their
+ *  magnitude: its literals carry the sign. */
+function takesOnlyNegatives({ op, value }: SectionCondition): boolean {
+  return op === '<' ? value <= 0 : (op === '<=' || op === '=') && value < 0;
+}
+
+/** Whether the second of two sections, the "else" of `first`, is Excel's
+ *  negative section: the first one splits the values at or below zero. */
+function elseIsNegativeSection({ op, value }: SectionCondition): boolean {
+  return op === '<=' ? value < 0 : (op === '<' || op === '>' || op === '>=') && value <= 0;
+}
+
+const IMPLIED_GENERAL: ParsedFormatSection = { body: 'General' };
+
 /** The numeric section a value formats with (§18.8.30). */
 export interface SelectedFormatSection {
   section: ParsedFormatSection;
@@ -113,8 +127,7 @@ export interface SelectedFormatSection {
    *  index of the section's display divisor. */
   index: number;
   /** The section formats the value's magnitude (its literals carry the
-   *  sign): a positional negative section, or a negative value claimed by
-   *  a section's own condition. */
+   *  sign): a section for negative values alone, by its place or condition. */
   useMagnitude: boolean;
 }
 
@@ -133,23 +146,23 @@ export function selectFormatSection(
   const textIndex = textSectionIndex(raw);
   const parsed = raw.filter((_, i) => i !== textIndex).map(parseFormatSection);
   if (parsed.length === 0) return null;
-  // Conditional sections (§18.8.30 "Specify conditions"): if any section
-  // carries a `[cond]`, section selection is condition-driven: the first
-  // section whose condition matches wins; a section without a condition is
-  // the "else". This overrides the positional pos/neg/zero rule.
+  // Conditional sections (§18.8.30 "Specify conditions"). Excel gives the
+  // sections without a condition the one their place implies: the first takes
+  // positive values, the second of three the negative ones, and the last of
+  // two or three the rest. A lone section leaves the rest to General. The
+  // value keeps its sign unless the section is one for negative values alone
+  // (`TEXT` results of Excel for Windows; the table is in the xlsx tests).
   if (parsed.some(s => s.condition)) {
-    for (let index = 0; index < parsed.length; index++) {
-      const section = parsed[index];
-      if (!section.condition) return { section, index, useMagnitude: false };
-      if (testCondition(section.condition, value)) {
-        // A section selected by its own matching condition formats the
-        // value's magnitude: its literals carry the sign presentation, like
-        // the positional negative section (§18.8.30 p.1785 example
-        // `$0.00" Surplus";$-0.00" Shortage"`). The unconditional "else"
-        // keeps the value's sign, like the positional fallback.
-        return { section, index, useMagnitude: value < 0 };
-      }
-    }
+    const [first, second, third] = parsed;
+    const take = (section: ParsedFormatSection, index: number, negative: boolean): SelectedFormatSection =>
+      ({ section, index, useMagnitude: negative && value < 0 });
+    const firstCondition = first.condition ?? { op: '>', value: 0 };
+    if (testCondition(firstCondition, value)) return take(first, 0, takesOnlyNegatives(firstCondition));
+    if (!second) return take(IMPLIED_GENERAL, 0, elseIsNegativeSection(firstCondition));
+    const secondCondition: SectionCondition | undefined = second.condition ?? (third && { op: '<', value: 0 });
+    if (!secondCondition) return take(second, 1, elseIsNegativeSection(firstCondition));
+    if (testCondition(secondCondition, value)) return take(second, 1, takesOnlyNegatives(secondCondition));
+    if (third && (!third.condition || testCondition(third.condition, value))) return take(third, 2, false);
     return 'none';
   }
   // Positional selection: positive;negative;zero (§18.8.31 p.1783).
@@ -253,13 +266,20 @@ export function textSectionIndex(sections: string[]): number {
   return -1;
 }
 
+/** The longest format code read. Office takes codes of fewer than 255
+ *  characters ([MS-OI29500] on §18.8.30); this leaves room for other writers.
+ *  The cost of a code grows with the square of its length, for every cell that
+ *  has it: 200,000 zeros took six seconds a cell. */
+const MAX_FORMAT_CODE_LENGTH = 1_024;
+
 /**
  * Split a whole format code into its `;`-separated sections. `;` never appears
  * inside quotes, escapes or `[...]` in a valid code, but we scan structurally
  * so a stray one inside those never splits the section (defensive; matches how
- * Excel lexes).
+ * Excel lexes). A code over {@link MAX_FORMAT_CODE_LENGTH} is General.
  */
 export function splitFormatSections(code: string): string[] {
+  if (code.length > MAX_FORMAT_CODE_LENGTH) return ['General'];
   const out: string[] = [];
   let cur = '';
   let i = 0;
@@ -489,7 +509,10 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
 
   let result = '';
   let i = 0;
-  let prevWasHour = false;
+  // `m` and `mm` are the minutes once for each hour or seconds field before
+  // them, whatever stands between, or right before the seconds (Excel for
+  // Windows: `h d mm`, `ss:mm`; `h:mm mm` has the month last).
+  let minutes: 'unclaimed' | 'due' | 'shown' = 'unclaimed';
 
   while (i < section.length) {
     const ch = section[i];
@@ -499,7 +522,6 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
       i++;
       while (i < section.length && section[i] !== '"') result += section[i++];
       if (i < section.length) i++;
-      prevWasHour = false;
 
     } else if (ch === '[') {
       // ECMA-376 §18.8.30: `[h]` / `[m]` / `[s]` are elapsed-time tokens that
@@ -531,7 +553,9 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
             + String(Math.floor((absMs % 1000) / 10 ** (3 - digits))).padStart(digits, '0');
           i += fraction[0].length;
         }
-        prevWasHour = kind === 'h';
+        if (kind === 'h') minutes = 'due';
+        else if (kind === 'm') minutes = 'shown';
+        else if (minutes === 'unclaimed') minutes = 'due';
       } else {
         const field = CALENDAR_FIELD.exec(inner);
         if (field) {
@@ -543,7 +567,6 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
           } else {
             result += String(weekOfYear(date, Number(field[2] ?? 0), Number(field[3] ?? 1)));
           }
-          prevWasHour = false;
         }
         while (i < section.length && section[i] !== ']') i++;
         if (i < section.length) i++;
@@ -559,27 +582,19 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
       const escaped = section[i + 1];
       if (escaped !== undefined) result += escaped;
       i += 2;
-      // An escaped time separator (`h\:mm`) keeps the hour context, like the
-      // bare separators below.
-      if (escaped !== ':' && escaped !== '/' && escaped !== '-' && escaped !== '.' && escaped !== ' ') {
-        prevWasHour = false;
-      }
 
     } else if (ch === 'y' || ch === 'Y') {
       if (!validCalendar) return '#';
       let n = 0;
       while (i < section.length && section[i].toLowerCase() === 'y') { n++; i++; }
       result += n <= 2 ? String(yr).slice(-2) : String(yr).padStart(4, '0');
-      prevWasHour = false;
 
     } else if (ch === 'm' || ch === 'M') {
       let n = 0;
       while (i < section.length && section[i].toLowerCase() === 'm') { n++; i++; }
-      // Determine month vs minutes:
-      //   minutes when immediately after h/hh, OR immediately before :s/:ss
-      const rest = section.slice(i).replace(/\[[^\]]*\]/g, '');
-      const isMinutes = prevWasHour || /^:s/i.test(rest);
-      if (isMinutes) {
+      // Three or more always name the month.
+      if (n <= 2 && (minutes === 'due' || (minutes === 'unclaimed' && nextFieldIsSeconds(section, i)))) {
+        minutes = 'shown';
         result += n >= 2 ? String(mi).padStart(2, '0') : String(mi);
       } else {
         if (!validCalendar) return '#';
@@ -589,7 +604,6 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
         else if (n === 4) result += getNames().longMonths[mo - 1];
         else              result += getNames().initialMonths[mo - 1]; // mmmmm = first grapheme
       }
-      prevWasHour = false;
 
     } else if (ch === 'd' || ch === 'D') {
       if (!validCalendar) return '#';
@@ -599,14 +613,13 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
       else if (n === 2) result += String(dy).padStart(2, '0');
       else if (n === 3) result += getNames().shortWeekdays[wd];
       else              result += getNames().longWeekdays[wd];
-      prevWasHour = false;
 
     } else if (ch === 'h' || ch === 'H') {
       let n = 0;
       while (i < section.length && section[i].toLowerCase() === 'h') { n++; i++; }
       const h = hasAmPm ? (hr % 12 || 12) : hr;
       result += n >= 2 ? String(h).padStart(2, '0') : String(h);
-      prevWasHour = true;
+      minutes = 'due';
 
     } else if (ch === 's' || ch === 'S') {
       let n = 0;
@@ -620,7 +633,7 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
           + String(Math.floor(milliseconds / 10 ** (3 - digits))).padStart(digits, '0');
         i += fraction[0].length;
       }
-      prevWasHour = false;
+      if (minutes === 'unclaimed') minutes = 'due';
 
     } else if (ch === 'g' || ch === 'G') {
       // Era name. Under a `[$-411]` (ja-JP) section, as Excel renders it:
@@ -635,7 +648,6 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
         else if (n === 2) result += e.short;
         else              result += e.long;
       }
-      prevWasHour = false;
 
     } else if (ch === 'e' || ch === 'E') {
       if (!validCalendar) return '#';
@@ -649,7 +661,6 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
       } else {
         result += String(yr).padStart(4, '0');
       }
-      prevWasHour = false;
 
     } else if (ch === 'r' || ch === 'R') {
       if (!validCalendar) return '#';
@@ -663,7 +674,6 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
       } else {
         result += String(yr).padStart(4, '0');
       }
-      prevWasHour = false;
 
     } else if (ch === 'A' || ch === 'a') {
       const upper = section.slice(i).toUpperCase();
@@ -683,19 +693,45 @@ export function formatExcelDateTime(serial: number, section: string, date1904 = 
       } else {
         result += ch; i++;
       }
-      prevWasHour = false;
 
     } else {
       result += ch;
       i++;
-      // Separators (:/-. space) don't reset the hour context for m/mm lookahead
-      if (ch !== ':' && ch !== '/' && ch !== '-' && ch !== '.' && ch !== ' ') {
-        prevWasHour = false;
-      }
     }
   }
 
   return result;
+}
+
+/** Whether the next date or time field from `from` on is the seconds. Text,
+ *  escapes, brackets other than `[s]` and AM/PM are no fields. */
+function nextFieldIsSeconds(section: string, from: number): boolean {
+  for (let i = from; i < section.length;) {
+    const ch = section[i].toLowerCase();
+    if (ch === '"') {
+      const end = section.indexOf('"', i + 1);
+      if (end < 0) return false;
+      i = end + 1;
+    } else if (ch === '\\' || ch === '_' || ch === '*') {
+      i += 2;
+    } else if (ch === '[') {
+      const end = section.indexOf(']', i);
+      if (end < 0) return false;
+      const inner = section.slice(i + 1, end);
+      if (/^s+$/i.test(inner)) return true;
+      if (/^(?:h+|m+)$/i.test(inner) || CALENDAR_FIELD.test(inner)) return false;
+      i = end + 1;
+    } else if (ch === 'a') {
+      const marker = /^(?:am\/pm|a\/p)/i.exec(section.slice(i, i + 5));
+      if (!marker && /^aaa/i.test(section.slice(i, i + 3))) return false;
+      i += marker ? marker[0].length : 1;
+    } else if ('hmdygers'.includes(ch)) {
+      return ch === 's';
+    } else {
+      i += 1;
+    }
+  }
+  return false;
 }
 
 /**

@@ -24,6 +24,31 @@ interface HiddenValueRule {
 interface BarLengthsRule {
   lengths?: [number, number];
 }
+/** What only an x14 data bar has (the parser's `DataBarAxis`), sent likewise. */
+interface BarAxisRule {
+  axis?: {
+    position?: 'middle' | 'none';
+    direction?: 'leftToRight' | 'rightToLeft';
+    color?: string;
+    negativeColor?: string;
+    border?: string;
+    negativeBorder?: string;
+  };
+}
+
+/** The bar of a cell, in fractions of the width there is for bars. */
+export interface CellDataBar {
+  color: string;
+  gradient: boolean;
+  border?: string;
+  start: number;
+  ratio: number;
+  /** The bar runs from its right end. */
+  leftward: boolean;
+  /** Where the axis is drawn, and its colour; absent when none shows. */
+  axis?: number;
+  axisColor?: string;
+}
 
 export interface CompiledCfRule {
   rule: CfRule;
@@ -107,7 +132,7 @@ export interface CfResult {
    *  (first match through the rule list). Falls back to the cell's own style
    *  numFmt if unset. */
   numFmt?: { numFmtId: number; formatCode: string | null; sectionDivisors?: number[] };
-  dataBar?: { color: string; ratio: number; gradient: boolean };
+  dataBar?: CellDataBar;
   iconSet?: { name: string; index: number };
   /** A data bar or icon set of `showValue="0"` replaces the value. */
   hideValue?: boolean;
@@ -168,9 +193,11 @@ function cfvoParameter(cfv: CfValue | CfStop, evaluate: EvaluateThreshold): numb
 /** The value of a cfvo for the samples of its range, or null. Its formula is
  *  evaluated here, before there are any. */
 function resolveCfvo(cfv: CfValue | CfStop, evaluate: EvaluateThreshold): (samples: number[]) => number | null {
+  // The automatic bounds of an x14 bar are the extremes of the cells and zero.
+  if (cfv.kind === 'autoMin') return (samples) => Math.min(0, cfvoValue('min', undefined, samples));
+  if (cfv.kind === 'autoMax') return (samples) => Math.max(0, cfvoValue('max', undefined, samples));
   const extreme = cfv.kind === 'min' || cfv.kind === 'max';
-  // Unsupported x14 autoMin/autoMax need a zero clamp, not the standard
-  // extrema; unknown types must not acquire the former default numeric 0.
+  // Unknown types must not acquire the former default numeric 0.
   if (!extreme && !['num', 'formula', 'percent', 'percentile'].includes(cfv.kind)) return () => null;
   const n = extreme ? undefined : cfvoParameter(cfv, evaluate);
   return n === null ? () => null : (samples) => cfvoValue(cfv.kind, n, samples);
@@ -425,6 +452,67 @@ export function interpolateHex(a: string, b: string, t: number): string {
   return `#${r.toString(16).padStart(2, '0').toUpperCase()}${g.toString(16).padStart(2, '0').toUpperCase()}${bl.toString(16).padStart(2, '0').toUpperCase()}`;
 }
 
+/**
+ * The bar of `value` between the bounds of its rule. A rule of Excel 2007 has
+ * no axis: its bars run from the side of the smaller bound. One of Excel 2010
+ * does, and this is the geometry of Windows Excel's PDFs (measured for the
+ * upstream library): bounds on both sides of zero put the axis there, negative
+ * values run left from it and the others right; other bounds run from the side
+ * nearer to zero. Each side of the axis takes half of the shortest length, and
+ * what the longest leaves free goes to both ends of the cell.
+ */
+function cellDataBar(
+  rule: Extract<CfRule, { type: 'dataBar' }>, value: number, barMin: number, barMax: number, sheetRtl: boolean,
+): CellDataBar {
+  const facts = (rule as BarAxisRule).axis;
+  const [shortest, longest] = ((rule as BarLengthsRule).lengths ?? [0, 100]).map((percent) => percent / 100);
+  const look = { color: rule.color, gradient: rule.gradient, border: facts?.border };
+  // The direction of a rule without the extension is not measured.
+  const mirrored = facts?.direction ? facts.direction === 'rightToLeft' : facts !== undefined && sheetRtl;
+  const place = (start: number, ratio: number, leftward: boolean, axis?: number): CellDataBar => ({
+    ...look,
+    start: mirrored ? 1 - start - ratio : start,
+    ratio,
+    leftward: leftward !== mirrored,
+    // At an edge of the cell there is no axis to see.
+    ...(facts?.color && axis !== undefined && axis > 0 && axis < 1
+      ? { axis: mirrored ? 1 - axis : axis, axisColor: facts.color } : {}),
+  });
+  if (!facts) {
+    const range = barMax - barMin;
+    const part = Math.max(0, Math.min(1, (value - barMin) / range));
+    return place(0, range === 0 ? 0 : shortest + (longest - shortest) * part, false);
+  }
+
+  const low = Math.min(barMin, barMax);
+  const high = Math.max(barMin, barMax);
+  const cut = Math.max(low, Math.min(high, value));
+  const negative = cut < 0;
+  if (negative) {
+    look.color = facts.negativeColor ?? look.color;
+    look.border = facts.negativeBorder ?? look.border;
+  }
+  const spread = longest - shortest;
+  if (facts.position === 'middle' || (low === 0 && high === 0)) {
+    const reach = Math.max(-low, high);
+    const ratio = reach > 0 ? (shortest + spread * Math.abs(cut) / reach) / 2 : 0;
+    return place(negative ? 0.5 - ratio : 0.5, ratio, negative, 0.5);
+  }
+  if (facts.position !== 'none') {
+    const ratio = shortest / 2 + spread * Math.abs(cut) / (high - low);
+    if (low < 0 && high >= 0) {
+      const axis = (1 - longest) / 2 + shortest / 2 + spread * -low / (high - low);
+      return place(negative ? axis - ratio : axis, ratio, negative, axis);
+    }
+    if (low === 0) return place(0, ratio, false);
+  }
+  const fromRight = facts.position !== 'none' && high < 0;
+  // Between equal bounds a value of theirs takes half the length.
+  const part = low === high ? (Math.sign(value - low) + 1) / 2 : (cut - low) / (high - low);
+  const ratio = shortest + spread * (fromRight ? 1 - part : part);
+  return place(fromRight ? 1 - ratio : 0, ratio, fromRight);
+}
+
 function colorScaleAt(num: number, stops: CfStop[], stopValues: number[]): string {
   if (!stops.length) return '#FFFFFF';
   if (num <= stopValues[0]) return stops[0].color;
@@ -648,11 +736,7 @@ export function evaluateCf(
       matched = true;
       result.hideValue ||= (rule as HiddenValueRule).hideValue;
       if (!result.dataBar) {
-        const range = barMax - barMin;
-        const [shortest, longest] = (rule as BarLengthsRule).lengths ?? [0, 100];
-        const ratio = range === 0 ? 0
-          : (shortest + (longest - shortest) * Math.max(0, Math.min(1, (numVal - barMin) / range))) / 100;
-        result.dataBar = { color: rule.color, ratio, gradient: rule.gradient };
+        result.dataBar = cellDataBar(rule, numVal, barMin, barMax, cfCtx.worksheet.rightToLeft === true);
       }
     }
     // `other` kinds (duplicateValues, uniqueValues, …) are not

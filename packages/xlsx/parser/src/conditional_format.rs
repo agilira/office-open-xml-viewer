@@ -1,5 +1,7 @@
 //! Links between standard conditional-format rules and their x14 extension.
 
+use crate::cell_ref::attr_bool;
+use crate::color::parse_color;
 use crate::shared_formula;
 use crate::types::*;
 use ooxml_common::ns::is_x_ns;
@@ -85,9 +87,38 @@ pub(crate) fn x14_cf_containers<'a, 'input>(
 pub(crate) struct X14DataBarFacts {
     pub(crate) gradient: Option<bool>,
     pub(crate) lengths: (Option<u8>, Option<u8>),
+    pub(crate) axis: DataBarAxis,
     pub(crate) activity_formula: Option<String>,
     pub(crate) cfvos: Vec<(String, Option<String>)>,
     pub(crate) malformed: bool,
+}
+
+/// The axis, direction and colours of an x14 `dataBar` ([MS-XLSX] 2.6.30).
+pub(crate) fn data_bar_axis(bar: roxmltree::Node<'_, '_>, theme_colors: &[String]) -> DataBarAxis {
+    let color = |name| {
+        bar.children()
+            .find(|n| cf_ns_element(*n, X14_CF_NS, name))
+            .and_then(|n| parse_color(&n, theme_colors))
+    };
+    let stated = |name, values: [&str; 2]| {
+        bar.attribute(name)
+            .filter(|value| values.contains(value))
+            .map(str::to_string)
+    };
+    let border = color("borderColor").filter(|_| attr_bool(&bar, "border") == Some(true));
+    DataBarAxis {
+        position: stated("axisPosition", ["middle", "none"]),
+        direction: stated("direction", ["leftToRight", "rightToLeft"]),
+        color: color("axisColor"),
+        negative_color: color("negativeFillColor")
+            .filter(|_| attr_bool(&bar, "negativeBarColorSameAsPositive") != Some(true)),
+        // The borders are the same unless the rule says otherwise.
+        negative_border: color("negativeBorderColor").filter(|_| {
+            border.is_some()
+                && attr_bool(&bar, "negativeBarBorderColorSameAsPositive") == Some(false)
+        }),
+        border,
+    }
 }
 
 /// `minLength` and `maxLength` of a data bar, in percent.

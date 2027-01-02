@@ -165,13 +165,21 @@ export async function deriveAgileKey(
   spinCount: number,
   blockKey: Uint8Array,
 ): Promise<Bytes> {
+  return blockKeyOf(await spinHash(password, params, spinCount), params, blockKey);
+}
+
+/** The costly part of {@link deriveAgileKey}, the same for every blockKey. */
+async function spinHash(password: string, params: AgileCipherParams, spinCount: number): Promise<Bytes> {
   const hash = webCryptoHash(params.hashAlgorithm);
   let h = await digest(hash, concat(params.saltValue, utf16le(password)));
   for (let i = 0; i < spinCount; i++) {
     h = await digest(hash, concat(le32(i), h));
   }
-  const hFinal = await digest(hash, concat(h, blockKey));
-  return fitTo(hFinal, params.keyBits / 8);
+  return h;
+}
+
+async function blockKeyOf(spun: Bytes, params: AgileCipherParams, blockKey: Uint8Array): Promise<Bytes> {
+  return fitTo(await digest(webCryptoHash(params.hashAlgorithm), concat(spun, blockKey)), params.keyBits / 8);
 }
 
 /** §2.3.4.12: IV from a salt and optional blockKey, fitted to blockSize. */
@@ -251,11 +259,12 @@ export async function verifyPassword(
   assertSupportedCipher(pke);
   const hash = webCryptoHash(pke.hashAlgorithm);
 
-  const keyIn = await deriveAgileKey(password, pke, pke.spinCount, BLOCK_KEY.verifierHashInput);
+  const spun = await spinHash(password, pke, pke.spinCount);
+  const keyIn = await blockKeyOf(spun, pke, BLOCK_KEY.verifierHashInput);
   const ivIn = await deriveIv(pke, pke.saltValue, null);
   const verifierInput = await aesCbcDecryptNoPad(keyIn, ivIn, pke.encryptedVerifierHashInput);
 
-  const keyVal = await deriveAgileKey(password, pke, pke.spinCount, BLOCK_KEY.verifierHashValue);
+  const keyVal = await blockKeyOf(spun, pke, BLOCK_KEY.verifierHashValue);
   const ivVal = await deriveIv(pke, pke.saltValue, null);
   const verifierValue = await aesCbcDecryptNoPad(keyVal, ivVal, pke.encryptedVerifierHashValue);
 

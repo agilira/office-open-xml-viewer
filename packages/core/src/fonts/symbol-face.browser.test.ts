@@ -157,7 +157,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))('symbol face oracle in C
         // Wingdings 0x43 is THUMBS UP SIGN (U+1F44D): monochrome only where a
         // text face has it; otherwise the authored code is kept.
         thumbs: oracle.segments('', 'Wingdings', font('Ooxml Absent Symbol Face 7')),
-        thumbsMonochrome: mono('\u{1F44D}︎'),
+        // (The base alone too: a shaper may paint the selector apart.)
+        thumbsMonochrome: mono('\u{1F44D}︎') && mono('\u{1F44D}'),
       };
     });
     expect(result.installed).toEqual([{ text: 'a', mapped: false }, { text: '€', mapped: true }]);

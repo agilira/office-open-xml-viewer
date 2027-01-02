@@ -35,6 +35,32 @@ export function rotatedImageBounds(
   };
 }
 
+/** Bounds of a shape anchor's rectangle and of its turned children, which can
+ * reach beyond it. Children are placed in fractions of `rect`. */
+export function shapeGroupBounds(
+  rect: ImageTransformRect,
+  shapes: readonly Readonly<{ x: number; y: number; w: number; h: number; rot: number }>[],
+): ImageTransformRect {
+  let left = rect.x;
+  let top = rect.y;
+  let right = rect.x + rect.width;
+  let bottom = rect.y + rect.height;
+  for (const shape of shapes) {
+    if (!shape.rot) continue;
+    const turned = rotatedImageBounds({
+      x: rect.x + shape.x * rect.width,
+      y: rect.y + shape.y * rect.height,
+      width: shape.w * rect.width,
+      height: shape.h * rect.height,
+    }, shape.rot);
+    left = Math.min(left, turned.x);
+    top = Math.min(top, turned.y);
+    right = Math.max(right, turned.x + turned.width);
+    bottom = Math.max(bottom, turned.y + turned.height);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 /** Map a canvas point back through the authored centre rotation/reflections. */
 export function inverseImageTransformPoint(
   point: Readonly<{ x: number; y: number }>,

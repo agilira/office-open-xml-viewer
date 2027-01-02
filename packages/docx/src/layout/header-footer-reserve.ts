@@ -1,6 +1,6 @@
 import { convergeLayoutSteps, type LayoutIteration } from './convergence.js';
 import { stableFingerprint } from './fingerprint.js';
-import type { LayoutRect, StoryLayout } from './types.js';
+import type { LayoutRect, PointPt, StoryLayout, WrapExclusion } from './types.js';
 
 /** A positioned header or footer table that body text keeps clear of, in page
  * coordinates (WORD_HEADER_FOOTER_POSITIONED_TABLE). */
@@ -11,12 +11,26 @@ export interface PageStoryTableExclusion {
   readonly overlap: 'never' | 'overlap';
 }
 
+/** A drawing of the header that body text wraps around, in page coordinates
+ * (WORD_HEADER_ANCHOR_WRAP). */
+export interface PageStoryDrawingExclusion {
+  readonly id: string;
+  readonly bounds: LayoutRect;
+  readonly exclusionBounds: LayoutRect;
+  readonly wrap: WrapExclusion['wrap'];
+  readonly wrapSide: WrapExclusion['wrapSide'] | null;
+  readonly wrapPolygon?: readonly PointPt[];
+}
+
 export interface HeaderFooterReserve {
   readonly top: number;
   readonly bottom: number;
   /** The positioned tables of the page's header and footer that reach the
    * body interval; absent when none does. */
   readonly tableExclusions?: readonly PageStoryTableExclusion[];
+  /** The wrapping drawings of the page's header that reach the body interval;
+   * absent when none does. */
+  readonly drawingExclusions?: readonly PageStoryDrawingExclusion[];
   /** How far footer tables that leave no room beside them end the body of a
    * page with footnotes earlier, and whether `bottom` holds it; absent when
    * none does. */
@@ -203,7 +217,7 @@ export function* convergeHeaderFooterReserveSteps<T, Y, C>(
   seed = undefined as unknown as T;
   if (!input.requiresConvergence && initial.reserves.every(
     (reserve) => reserve.top === 0 && reserve.bottom === 0 && reserve.footnoteTopsPt === undefined
-      && reserve.tableExclusions === undefined,
+      && reserve.tableExclusions === undefined && reserve.drawingExclusions === undefined,
   )) return initial;
   const steps = convergeLayoutSteps<HeaderFooterReserveIteration<T>, Y, Carried>(
     initial,

@@ -20,7 +20,7 @@ import {
 } from './renderer.js';
 import type { CellAnchorSizeFacts } from './internal/cell-anchor-geometry.js';
 import { resolveWorksheetAnchorRect } from './internal/initial-anchor-sizes.js';
-import { inverseImageTransformPoint, rotatedImageBounds } from './internal/image-anchor-transform.js';
+import { inverseImageTransformPoint, rotatedImageBounds, shapeGroupBounds } from './internal/image-anchor-transform.js';
 import type { GridAxisGeometry } from './internal/grid-axis-geometry.js';
 import type { XlsxElementContext } from './selection.js';
 import { safeUtf16Prefix } from '@silurus/ooxml-core/internal/utf16-prefix';
@@ -103,8 +103,9 @@ function intersectsClip(rect: CanvasRect, context: AnchoredRectContext): boolean
     context.canvasWidth,
     context.rtl,
   );
-  return rect.x + rect.width >= clipX && rect.x <= clipX + context.scrollAreaW &&
-    rect.y + rect.height >= context.scrollAreaY && rect.y <= context.scrollAreaY + context.scrollAreaH;
+  // An object that only touches the edge of a pane is not in it.
+  return rect.x + rect.width > clipX && rect.x < clipX + context.scrollAreaW &&
+    rect.y + rect.height > context.scrollAreaY && rect.y < context.scrollAreaY + context.scrollAreaH;
 }
 
 function pointInClip(point: Readonly<{ x: number; y: number }>, context: AnchoredRectContext): boolean {
@@ -118,10 +119,12 @@ function pointInClip(point: Readonly<{ x: number; y: number }>, context: Anchore
     point.y >= context.scrollAreaY && point.y <= context.scrollAreaY + context.scrollAreaH;
 }
 
-function anchoredContextForViewport(
+/** The freeze panes of the viewport, the scrolled one first. An object shows in
+ *  every pane it covers, as it is painted. */
+function anchoredContextsForViewport(
   worksheet: Worksheet,
   viewport: XlsxElementHitViewport,
-): AnchoredRectContext {
+): AnchoredRectContext[] {
   const geometry = getGridGeometryForWorksheet(worksheet);
   const scale = viewport.cellScale;
   const { col: colAxis, row: rowAxis } = geometry.axesAtScale(scale);
@@ -135,7 +138,7 @@ function anchoredContextForViewport(
   );
   const frozenW = frozenColBands.reduce((sum, band) => sum + band.size, 0);
   const frozenH = frozenRowBands.reduce((sum, band) => sum + band.size, 0);
-  return {
+  const scrolled: AnchoredRectContext = {
     worksheet,
     colAxis,
     rowAxis,
@@ -151,6 +154,14 @@ function anchoredContextForViewport(
     rtl: worksheet.rightToLeft === true,
     canvasWidth: viewport.width,
   };
+  const frozenCols = { startCol: 1, scrollOffsetX: 0, scrollAreaX: headerW, scrollAreaW: frozenW };
+  const frozenRows = { startRow: 1, scrollOffsetY: 0, scrollAreaY: headerH, scrollAreaH: frozenH };
+  return [
+    scrolled,
+    ...(frozenW > 0 ? [{ ...scrolled, ...frozenCols }] : []),
+    ...(frozenH > 0 ? [{ ...scrolled, ...frozenRows }] : []),
+    ...(frozenW > 0 && frozenH > 0 ? [{ ...scrolled, ...frozenCols, ...frozenRows }] : []),
+  ];
 }
 
 /** Project retained object focus into the same clipped canvas geometry used by hit testing. */
@@ -159,7 +170,7 @@ export function projectXlsxElementContext(
   context: XlsxElementContext,
   viewport: XlsxElementHitViewport,
 ): XlsxElementOutlineProjection | null {
-  const geometry = anchoredContextForViewport(worksheet, viewport);
+  const panes = anchoredContextsForViewport(worksheet, viewport);
   let anchor: CellAnchorLike | undefined;
   let rotation = 0;
   if (context.elementType === 'chart') anchor = worksheet.charts[context.elementIndex];
@@ -168,8 +179,20 @@ export function projectXlsxElementContext(
     anchor = (worksheet.shapeGroups ?? [])[context.elementIndex];
   }
   if (!anchor) return null;
-  let rect = anchoredCanvasRect(anchor, geometry, context.elementType === 'shape');
-  if (!rect || !intersectsClip(rect, geometry)) return null;
+  const shown = anchor;
+  const rectIn = (pane: AnchoredRectContext) => anchoredCanvasRect(shown, pane, context.elementType === 'shape');
+  const turnedShapes = context.elementType === 'shape'
+    ? worksheet.shapeGroups?.[context.elementIndex]?.shapes : undefined;
+  const boundsOf = (painted: CanvasRect) => turnedShapes ? shapeGroupBounds(painted, turnedShapes)
+    : context.elementType === 'image'
+      ? rotatedImageBounds(painted, worksheet.images[context.elementIndex]?.rotation)
+      : painted;
+  const geometry = panes.find((pane) => {
+    const painted = rectIn(pane);
+    return painted !== null && intersectsClip(boundsOf(painted), pane);
+  });
+  let rect = geometry ? rectIn(geometry) : null;
+  if (!rect || !geometry) return null;
   if (context.elementType === 'shape') {
     const group = (worksheet.shapeGroups ?? [])[context.elementIndex];
     const shape = context.shapeIndex === undefined ? undefined : group?.shapes[context.shapeIndex];
@@ -307,7 +330,7 @@ function hitShape(
   for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex--) {
     const anchor: ShapeAnchor = groups[groupIndex];
     const rect = anchoredCanvasRect(anchor, context, true);
-    if (!rect || !intersectsClip(rect, context)) continue;
+    if (!rect || !intersectsClip(shapeGroupBounds(rect, anchor.shapes), context)) continue;
     for (let shapeIndex = anchor.shapes.length - 1; shapeIndex >= 0; shapeIndex--) {
       const shape = anchor.shapes[shapeIndex];
       const shapeRect = {
@@ -388,8 +411,8 @@ export function hitTestXlsxElementContext(
     MAX_CHART_CONTEXT_TEXT_CHARACTERS,
     Math.floor(requestedMaxTextCharacters),
   );
-  const context = anchoredContextForViewport(worksheet, viewport);
-  if (!pointInClip(point, context)) return null;
+  const context = anchoredContextsForViewport(worksheet, viewport).find((pane) => pointInClip(point, pane));
+  if (!context) return null;
   // Matches renderer paint order: images, shape groups, then charts.
   return hitChart(worksheet, sheetIndex, point, context, maxTextCharacters)
     ?? hitShape(worksheet, sheetIndex, point, context, maxTextCharacters)

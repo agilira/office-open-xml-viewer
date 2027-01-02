@@ -301,7 +301,8 @@ export function formatChartValLabel(
     return plainLabel(formatExcelDateTime(explicitNegative ? -v : v, section, date1904, regionalFormat, locales?.[selected.index]));
   }
   const needsLeadingMinus = v < 0 && !explicitNegative;
-  return joinLabelText([needsLeadingMinus ? '-' : '', applyChartNumberSection(Math.abs(v), section, symbols)]);
+  const { label, zero } = applyChartNumberSection(Math.abs(v), section, symbols);
+  return joinLabelText([needsLeadingMinus && !zero ? '-' : '', label]);
 }
 
 /**
@@ -393,7 +394,10 @@ function isGeneralSection(section: string): boolean {
   return section.trim().toLowerCase() === 'general';
 }
 
-function applyChartNumberSection(abs: number, section: string, symbols: NumberSymbols): ChartLabelText {
+/** `zero`: the number shown rounds to zero, which takes no minus. */
+function applyChartNumberSection(
+  abs: number, section: string, symbols: NumberSymbols,
+): { label: ChartLabelText; zero: boolean } {
   // Tokenize the section, separating numeric-pattern runs (`#`, `0`, `.`,
   // `,`, `?`) from literal runs so percent / decimal handling runs once.
   // A scientific section (§18.8.30 `E+` / `E-` after the digit pattern) has
@@ -482,7 +486,7 @@ function applyChartNumberSection(abs: number, section: string, symbols: NumberSy
   }
   if (!pushedNum) {
     // No numeric pattern at all — section is purely literal (e.g. `"N/A"`).
-    return plainLabel(toks.map(t => t.text).join(''));
+    return { label: plainLabel(toks.map(t => t.text).join('')), zero: false };
   }
   let pattern = '';
   for (const t of toks) if (t.kind === 'num') pattern += t.text;
@@ -505,13 +509,13 @@ function applyChartNumberSection(abs: number, section: string, symbols: NumberSy
     const sign = exp < 0 ? '-' : exponent.plus ? '+' : '';
     const exponentText = `E${sign}${String(Math.abs(exp)).padStart(exponent.digits, '0')}`;
     let seen = false;
-    return joinLabelText(toks.map(t => {
+    return { zero: value === 0, label: joinLabelText(toks.map(t => {
       if (t.kind === 'lit') return t.text;
       if (t.kind === 'exp') return exponentText;
       if (seen) return '';
       seen = true;
       return mantissa;
-    }));
+    })) };
   }
   // Merge numeric tokens into one pattern — Excel treats `#,##0.00` as a
   // single pattern even when flanked by literals. We keep the literal tokens
@@ -519,12 +523,12 @@ function applyChartNumberSection(abs: number, section: string, symbols: NumberSy
   // dropping subsequent num tokens (they're all part of the same pattern).
   const formatted = formatNumericPattern(value, pattern, symbols, 0, barePoint);
   let seenNum = false;
-  return joinLabelText(toks.map(t => {
+  return { zero: !/[1-9]/.test(formatted.text), label: joinLabelText(toks.map(t => {
     if (t.kind === 'lit') return t.text;
     if (seenNum) return '';
     seenNum = true;
     return formatted;
-  }));
+  })) };
 }
 
 /** The fraction `numerator / denominator` nearest to the non-negative
@@ -559,7 +563,7 @@ function formatFractionSection(
   value: number,
   toks: { kind: 'lit' | 'num' | 'exp' | 'den' | 'slash'; text: string }[],
   symbols: NumberSymbols,
-): ChartLabelText {
+): { label: ChartLabelText; zero: boolean } {
   const slash = toks.findIndex(t => t.kind === 'slash');
   const numerator = slash - 1;
   const denominatorSpec = toks[slash + 1].text;
@@ -577,7 +581,8 @@ function formatFractionSection(
   const first = toks.findIndex(t => t.kind === 'num');
   const showWhole = mixed && (shownWhole !== 0 || n === 0);
   const showFraction = !mixed || n !== 0;
-  return joinLabelText(toks.map((t, index) => {
+  // As in a cell, a whole part of zero keeps its minus.
+  return { zero: !mixed && n === 0, label: joinLabelText(toks.map((t, index) => {
     // Literals between the whole part and the fraction (the space of
     // `# ?/?`) belong to showing both.
     if (mixed && index > first && index < numerator) return showWhole && showFraction && t.kind === 'lit' ? t.text : '';
@@ -586,7 +591,7 @@ function formatFractionSection(
     if (t.kind === 'slash') return showFraction ? '/' : '';
     if (t.kind === 'den') return showFraction ? String(d) : '';
     return t.kind === 'lit' ? t.text : '';
-  }));
+  })) };
 }
 
 /** `leastIntDigits` is 1 for a mantissa, whose zero shows with any placeholder.

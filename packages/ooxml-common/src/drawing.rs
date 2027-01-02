@@ -50,9 +50,9 @@ pub struct DrawingGroupSpec {
 }
 
 /// Cumulative DrawingML group hierarchy. Annex L §L.4.7.4–§L.4.7.6 requires
-/// two related representations: scale/flip/rotation compose independently for
-/// the leaf's effective geometry, while the full per-level matrices are applied
-/// to the leaf's original centre to determine translation.
+/// two related representations: scale/flip/rotation for the leaf's effective
+/// geometry, and a matrix that is applied to the leaf's original centre to
+/// determine translation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawingGroupTransform {
     pub scale_x: f64,
@@ -66,7 +66,6 @@ pub struct DrawingGroupTransform {
     m22: f64,
     tx: f64,
     ty: f64,
-    group_depth: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +98,24 @@ fn compose_rotation(
     parent_rotation + child_direction * child_rotation
 }
 
+/// Whether Office stores the box of an object with this `a:xfrm` rotation and
+/// these flips as it stands after a quarter turn: same centre, width and height
+/// exchanged. Spreadsheet anchors (ECMA-376 §20.5.2.1, §20.5.2.24, §20.5.2.33)
+/// hold that box, and a stretched group stretches it.
+///
+/// The standard does not say so. The ranges are [45, 135) and [225, 315)
+/// degrees, as in LibreOffice's import, and the angle counts reversed when
+/// exactly one flip is set: measured by the upstream library in Excel for Windows
+/// with 375 shapes, pictures, connectors and groups in all three anchor kinds.
+pub fn stores_turned_box(rotation_degrees: f64, flip_h: bool, flip_v: bool) -> bool {
+    let angle = if flip_h != flip_v {
+        -rotation_degrees
+    } else {
+        rotation_degrees
+    };
+    (45.0..135.0).contains(&angle.rem_euclid(180.0))
+}
+
 impl DrawingGroupTransform {
     pub const IDENTITY: Self = Self {
         scale_x: 1.0,
@@ -112,7 +129,6 @@ impl DrawingGroupTransform {
         m22: 1.0,
         tx: 0.0,
         ty: 0.0,
-        group_depth: 0,
     };
 
     pub fn from_group(spec: DrawingGroupSpec) -> Self {
@@ -155,35 +171,55 @@ impl DrawingGroupTransform {
             m22,
             tx,
             ty,
-            group_depth: 1,
         }
     }
 
+    /// The transform for the children of a group that lies in this one. The
+    /// nested group is placed as any other child, so its own turn decides which
+    /// factor stretches which side; its children then follow its placed box.
     pub fn compose_group(self, spec: DrawingGroupSpec) -> Self {
-        let child = Self::from_group(spec);
-        Self {
-            scale_x: self.scale_x * child.scale_x,
-            scale_y: self.scale_y * child.scale_y,
-            rotation_degrees: compose_rotation(
-                self.rotation_degrees,
-                self.flip_h,
-                self.flip_v,
-                child.rotation_degrees,
-            ),
-            flip_h: self.flip_h ^ child.flip_h,
-            flip_v: self.flip_v ^ child.flip_v,
-            m11: self.m11 * child.m11 + self.m12 * child.m21,
-            m12: self.m11 * child.m12 + self.m12 * child.m22,
-            m21: self.m21 * child.m11 + self.m22 * child.m21,
-            m22: self.m21 * child.m12 + self.m22 * child.m22,
-            tx: self.m11 * child.tx + self.m12 * child.ty + self.tx,
-            ty: self.m21 * child.tx + self.m22 * child.ty + self.ty,
-            group_depth: self.group_depth + 1,
-        }
+        let placed = self.apply_rect(DrawingRect {
+            x: spec.off_x,
+            y: spec.off_y,
+            width: spec.ext_x,
+            height: spec.ext_y,
+            rotation_degrees: spec.rotation_degrees,
+            flip_h: spec.flip_h,
+            flip_v: spec.flip_v,
+        });
+        // A missing child extent is that of the group itself.
+        let child_ext = |child: f64, own: f64| if child == 0.0 { own } else { child };
+        Self::from_group(DrawingGroupSpec {
+            off_x: placed.x,
+            off_y: placed.y,
+            ext_x: placed.width,
+            ext_y: placed.height,
+            child_off_x: spec.child_off_x,
+            child_off_y: spec.child_off_y,
+            child_ext_x: child_ext(spec.child_ext_x, spec.ext_x),
+            child_ext_y: child_ext(spec.child_ext_y, spec.ext_y),
+            rotation_degrees: placed.rotation_degrees,
+            flip_h: placed.flip_h,
+            flip_v: placed.flip_v,
+        })
     }
 
-    pub fn group_depth(self) -> u32 {
-        self.group_depth
+    /// The factors that stretch the width and the height of a child.
+    ///
+    /// Annex L §L.4.7.4 scales a child on its authored axes. Office stretches
+    /// the box it stores, which is the turned one in the ranges of
+    /// [`stores_turned_box`]: the width then takes the vertical factor. Seen in
+    /// Word output for directly grouped children at 90 degrees, and measured by
+    /// the upstream library in Office for Windows for 178 children of stretched,
+    /// turned and nested groups, in DOCX and PPTX alike. The PPTX and PPT readers apply
+    /// nested groups one at a time, innermost first, which is another result
+    /// only for a nested group turned by other than a quarter turn.
+    pub fn child_scale(self, rotation_degrees: f64, flip_h: bool, flip_v: bool) -> (f64, f64) {
+        if stores_turned_box(rotation_degrees, flip_h, flip_v) {
+            (self.scale_y, self.scale_x)
+        } else {
+            (self.scale_x, self.scale_y)
+        }
     }
 
     pub fn map_point(self, x: f64, y: f64) -> (f64, f64) {
@@ -198,8 +234,9 @@ impl DrawingGroupTransform {
     pub fn apply_rect(self, rect: DrawingRect) -> DrawingRect {
         let (center_x, center_y) =
             self.map_point(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
-        let mapped_width = rect.width * self.scale_x;
-        let mapped_height = rect.height * self.scale_y;
+        let (scale_x, scale_y) = self.child_scale(rect.rotation_degrees, rect.flip_h, rect.flip_v);
+        let mapped_width = rect.width * scale_x;
+        let mapped_height = rect.height * scale_y;
         DrawingRect {
             x: center_x - mapped_width / 2.0,
             y: center_y - mapped_height / 2.0,
@@ -259,36 +296,78 @@ mod tests {
         }
     }
 
-    #[test]
-    fn group_transform_keeps_scale_axes_independent_of_child_rotation() {
-        let transform = DrawingGroupTransform::from_group(DrawingGroupSpec {
+    /// A group stretched to twice its height only.
+    fn tall_group(rotation_degrees: f64) -> DrawingGroupSpec {
+        DrawingGroupSpec {
             off_x: 0.0,
             off_y: 0.0,
-            ext_x: 127_000.0,
-            ext_y: 254_000.0,
+            ext_x: 100.0,
+            ext_y: 200.0,
             child_off_x: 0.0,
             child_off_y: 0.0,
-            child_ext_x: 127_000.0,
-            child_ext_y: 127_000.0,
-            rotation_degrees: 0.0,
+            child_ext_x: 100.0,
+            child_ext_y: 100.0,
+            rotation_degrees,
             flip_h: false,
             flip_v: false,
-        });
-        let mapped = transform.apply_rect(DrawingRect {
-            x: 0.0,
-            y: 50_800.0,
-            width: 127_000.0,
-            height: 25_400.0,
-            rotation_degrees: 90.0,
-            flip_h: false,
-            flip_v: false,
-        });
+        }
+    }
 
-        assert!((mapped.x - 0.0).abs() < 1e-6);
-        assert!((mapped.y - 101_600.0).abs() < 1e-6);
-        assert!((mapped.width - 127_000.0).abs() < 1e-6);
-        assert!((mapped.height - 50_800.0).abs() < 1e-6);
-        assert!((mapped.rotation_degrees - 90.0).abs() < 1e-6);
+    fn bar(rotation_degrees: f64) -> DrawingRect {
+        DrawingRect {
+            x: 10.0,
+            y: 40.0,
+            width: 80.0,
+            height: 20.0,
+            rotation_degrees,
+            flip_h: false,
+            flip_v: false,
+        }
+    }
+
+    #[test]
+    fn a_stretched_group_stretches_the_stored_box_of_a_turned_child() {
+        let group = DrawingGroupTransform::from_group(tall_group(0.0));
+        let size = |rect: DrawingRect| {
+            let mapped = group.apply_rect(rect);
+            // Whatever the box, its centre is mapped.
+            assert!((mapped.x + mapped.width / 2.0 - 50.0).abs() < 1e-9);
+            assert!((mapped.y + mapped.height / 2.0 - 100.0).abs() < 1e-9);
+            (mapped.width, mapped.height)
+        };
+        for upright in [0.0, 44.9, 135.0, 180.0, 224.9, 315.0, -44.0, 360.0] {
+            assert_eq!(size(bar(upright)), (80.0, 40.0), "{upright}");
+        }
+        for turned in [45.0, 90.0, 134.9, 225.0, 270.0, 314.9, -90.0, 450.0] {
+            assert_eq!(size(bar(turned)), (160.0, 20.0), "{turned}");
+        }
+        // One flip reverses the angle, which shows at the ends of a range.
+        let flipped = |flip_h, flip_v, angle| {
+            size(DrawingRect {
+                flip_h,
+                flip_v,
+                ..bar(angle)
+            })
+        };
+        assert_eq!(flipped(true, false, 45.0), (80.0, 40.0));
+        assert_eq!(flipped(false, true, 135.0), (160.0, 20.0));
+        assert_eq!(flipped(true, true, 45.0), (160.0, 20.0));
+    }
+
+    #[test]
+    fn a_turned_nested_group_is_stretched_as_a_child_and_its_children_follow() {
+        let mut nested = tall_group(90.0);
+        nested.ext_y = 100.0;
+        let inner = DrawingGroupTransform::from_group(tall_group(0.0)).compose_group(nested);
+        // Its box, 100 by 100, becomes 200 wide before the turn.
+        let mapped = inner.apply_rect(bar(0.0));
+        assert!((mapped.width - 160.0).abs() < 1e-9 && (mapped.height - 20.0).abs() < 1e-9);
+        assert_eq!(mapped.rotation_degrees, 90.0);
+        // A missing child extent changes no scale.
+        let mut plain = nested;
+        (plain.child_ext_x, plain.child_ext_y) = (0.0, 0.0);
+        let same = DrawingGroupTransform::from_group(tall_group(0.0)).compose_group(plain);
+        assert_eq!(same.apply_rect(bar(0.0)), mapped);
     }
 
     #[test]

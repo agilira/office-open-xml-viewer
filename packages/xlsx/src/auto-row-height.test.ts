@@ -205,7 +205,7 @@ describe('XLSX automatic row height (ECMA-376 §18.3.1.73 / Office auto-fit)', (
     // 2 × 18px Calibri line boxes + 4px top/bottom inset = 40px = 30pt.
     expect(ws.rowHeights[1]).toBe(30);
     expect(ws.rowHeights[2]).toBe(15); // authored row@ht always wins
-    expect(ws.rowHeights[3]).toBeUndefined(); // merged cells do not drive auto-fit
+    expect(ws.rowHeights[3]).toBeUndefined(); // a merged cell does not wrap for it
     expect(ws.rowHeights[4]).toBeGreaterThan(15); // single large-font line
     expect(ws.rowHeights[5]).toBeGreaterThan(15); // rotated width becomes vertical extent
     expect(ws.rowHeights[6]).toBeGreaterThan(ws.rowHeights[1]); // rich max run metrics
@@ -350,6 +350,31 @@ describe('XLSX automatic row height (ECMA-376 §18.3.1.73 / Office auto-fit)', (
       const { row } = getGridGeometryForWorksheet(ws);
       expect([1, 2, 3].map((index) => row.sizeOf(index))).toEqual([20, 20, rowHeightToPx(height)]);
     }
+  });
+
+  it('fits a row to the text size of a cell merged within it, and to nothing else of it', () => {
+    const fitted = (styleIndex: number, merge: [number, number] | null, runs?: object[], height: number | null = null) => {
+      const ws = worksheet();
+      const text = 'Title of the whole table over its columns';
+      ws.rows = [{ index: 1, height, cells: [
+        { row: 1, col: 1, styleIndex, value: { type: 'text', text, ...(runs ? { runs } : {}) } },
+      ] }] as Worksheet['rows'];
+      ws.rowHeights = {};
+      ws.mergeCells = merge ? [{ top: 1, left: 1, bottom: merge[0], right: merge[1] }] : [];
+      applyAutoRowHeights(measurementContext(), ws, styles);
+      return ws.rowHeights[1];
+    };
+    const alone = fitted(2, null);
+    expect(alone).toBeGreaterThan(15);
+    expect(fitted(2, [1, 6])).toBe(alone);
+    // The largest run counts, not the font of the cell under it.
+    expect(fitted(0, [1, 6], [{ text: 'small ' }, { text: 'large', font: fonts[1] }])).toBe(alone);
+    expect(fitted(2, [1, 6], [{ text: 'all small', font: fonts[0] }])).toBeUndefined();
+    // Not its wrapping, its rotation, a merge over rows or an authored height.
+    expect(fitted(1, [1, 6])).toBeUndefined();
+    expect(fitted(3, [1, 6])).toBeUndefined();
+    expect(fitted(2, [2, 6])).toBeUndefined();
+    expect(fitted(2, [1, 6], undefined, 15)).toBeUndefined();
   });
 
   it('fits a row to the font of a cell without a value', () => {

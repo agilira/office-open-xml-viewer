@@ -984,7 +984,7 @@ function dateFormattedCell(text: string, serial: number, date1904: boolean): For
  * a phone mask (`000\-00`) or the parentheses in `(000)` survive at their
  * original spot. `intSpec` / `fracSpec` are the placeholder-only strings (for
  * digit/decimal counting); `exp`, `hasPercent`, `commaScale`, `grouping`,
- * `fraction` are section-wide modifiers.
+ * `fraction` are section-wide.
  */
 interface LexedSection {
   parts: SecPart[];
@@ -995,15 +995,9 @@ interface LexedSection {
   grouping: boolean;  // a grouping comma inside the integer placeholders
   exp?: { plus: boolean; width: number };
   barePoint: boolean; // the point shows also where no decimal does
-  fraction?: {
-    /** Placeholder run for the whole-number part (`#` in `# ?/?`), or '' when
-     *  the format is a pure fraction (`?/?` with no leading whole group). */
-    wholeSpec: string;
-    /** Placeholder run for the numerator (the group just before `/`). */
-    numSpec: string;
-    denSpec: string;
-    fixedDen: number | null;
-  };
+  /** The section is a fraction (`# ?/?`, `?/8`): `intSpec` is its whole part
+   *  (empty in `?/?`), and its `numer`, `slash` and `denom` are parts. */
+  fraction: boolean;
 }
 
 type SecPart =
@@ -1013,7 +1007,12 @@ type SecPart =
   | { kind: 'fracph'; ph: string }         // one fraction placeholder char
   | { kind: 'percent' }
   | { kind: 'exp' }                        // marker: emit the exponent block here
-  | { kind: 'fraction' };                  // marker: emit the whole `n/d` block here
+  | { kind: 'numer'; ph: string }          // the numerator's placeholder run
+  | { kind: 'slash' }
+  | { kind: 'denom'; ph: string; fixed: number | null }; // placeholder run, or the divisor of `?/8`
+
+/** What makes a slash the one of a fraction: placeholders or a divisor. */
+const DENOMINATOR = /^( *)([0#?]+|[1-9][0-9]*)/;
 
 /**
  * Lex one numeric section body (already stripped of `[...]` colour/condition
@@ -1027,19 +1026,14 @@ function lexSection(body: string, omitRepeat = false): LexedSection {
   let hasPercent = false;
   let inFrac = false;   // past the decimal point
   let exp: LexedSection['exp'];
-  let sawSlash = false;
+  let fraction = false;
   let barePoint = true;
-  // For fractions: the length of `intSpec` at the most recent gap (a literal
-  // between integer placeholders). The numerator run is everything after it, so
-  // `# ?/?` splits into whole `#` and numerator `?`.
-  let intGapLen = 0;
   // Commas trailing the last placeholder (in int or frac position). Each scales
   // the value by 1000 (§18.8.30 comma-scaling rule). Reset by any placeholder.
   let trailingCommas = 0;
 
   const pushLit = (s: string) => {
     if (!s) return;
-    if (!inFrac && !sawSlash) intGapLen = intSpec.replace(/,/g, '').length;
     const last = parts[parts.length - 1];
     if (last && last.kind === 'lit') last.text += s;
     else parts.push({ kind: 'lit', text: s });
@@ -1089,6 +1083,7 @@ function lexSection(body: string, omitRepeat = false): LexedSection {
       }
       i += 2;
     } else if (ch === '#' || ch === '0' || ch === '?') {
+      if (fraction) { i++; continue; } // no digit is left for it
       if (inFrac) { fracSpec += ch; parts.push({ kind: 'fracph', ph: ch }); }
       else { intSpec += ch; parts.push({ kind: 'intph', ph: ch }); }
       trailingCommas = 0; // a placeholder after commas cancels trailing scaling
@@ -1103,15 +1098,25 @@ function lexSection(body: string, omitRepeat = false): LexedSection {
       if (!inFrac) intSpec += ',';
       trailingCommas++;
       i++;
-    } else if (ch === '/' && (intSpec.replace(/,/g, '').length > 0)) {
-      sawSlash = true;
-      parts.push({ kind: 'fraction' });
-      // Consume the denominator placeholders / literal.
-      i++;
-      let den = '';
-      while (i < body.length && /[0-9#?]/.test(body[i])) den += body[i++];
-      // Store on a temporary marker via closure vars (handled below).
-      (parts[parts.length - 1] as { den?: string }).den = den;
+    } else if (ch === '/' && !fraction && !inFrac && /[#0?]/.test(intSpec) && DENOMINATOR.test(body.slice(i + 1))) {
+      // `# ?/?`: the last run of placeholders is the numerator, and spaces may
+      // stand before the denominator. Any other slash is text.
+      const [, gap, run] = DENOMINATOR.exec(body.slice(i + 1))!;
+      let end = parts.length;
+      while (parts[end - 1].kind !== 'intph') end -= 1;
+      let start = end;
+      while (start > 0 && parts[start - 1].kind === 'intph') start -= 1;
+      const ph = parts.slice(start, end).map(p => (p as { ph: string }).ph).join('');
+      parts.splice(start, end - start, { kind: 'numer', ph });
+      // The commas of the whole part stay with it.
+      let whole = intSpec;
+      for (let left = ph.length; left > 0; whole = whole.slice(0, -1)) if (!whole.endsWith(',')) left -= 1;
+      intSpec = whole;
+      fraction = true;
+      parts.push({ kind: 'slash' });
+      if (gap) parts.push({ kind: 'lit', text: gap });
+      parts.push({ kind: 'denom', ph: run, fixed: /^[1-9][0-9]*$/.test(run) ? Number(run) : null });
+      i += 1 + gap.length + run.length;
     } else if (ch === '%') {
       hasPercent = true;
       parts.push({ kind: 'percent' });
@@ -1134,23 +1139,6 @@ function lexSection(body: string, omitRepeat = false): LexedSection {
   const commaScale = trailingCommas;
   const grouping = /,(?=[#0?])/.test(intSpec);
   const intPlaceholders = intSpec.replace(/,/g, '');
-
-  let fraction: LexedSection['fraction'];
-  if (sawSlash) {
-    const fracPart = parts.find(p => p.kind === 'fraction') as (SecPart & { den?: string }) | undefined;
-    const denRaw = fracPart?.den ?? '?';
-    const denLit = denRaw.match(/[0-9]+/);
-    // Split the integer placeholders into whole (before the last gap) and
-    // numerator (after it): `# ?/?` → whole `#`, numerator `?`.
-    const wholeSpec = intPlaceholders.slice(0, intGapLen);
-    const numSpec = intPlaceholders.slice(intGapLen) || '?';
-    fraction = {
-      wholeSpec,
-      numSpec,
-      denSpec: denRaw.replace(/[^0#?]/g, ''),
-      fixedDen: denLit ? parseInt(denLit[0], 10) : null,
-    };
-  }
 
   return { parts, intSpec: intPlaceholders, fracSpec, hasPercent, commaScale, grouping, exp, fraction, barePoint };
 }
@@ -1207,30 +1195,73 @@ function fillFractionText(fracDigits: string, fracSpec: string): string {
   return chars.join('');
 }
 
-/** Best rational approximation of `frac` (0<=frac<1) with a denominator of at
- *  most `maxDenDigits` digits, or an exact fixed denominator. Uses a
- *  Stern-Brocot mediant search (Excel's fraction display algorithm). */
-function approximateFraction(frac: number, maxDenDigits: number, fixedDen: number | null): [number, number] {
-  if (fixedDen !== null) return [Math.round(frac * fixedDen), fixedDen];
-  const maxDen = Math.pow(10, Math.max(maxDenDigits, 1)) - 1;
-  // The ends of the search, 0/1 and 1/1, are candidates too: 0.999 with
-  // one-digit denominators is 1/1 (the caller carries it), not 8/9.
-  let bestN = 0, bestD = 1, bestErr = Math.abs(frac);
-  if (Math.abs(1 - frac) < bestErr) { bestN = 1; bestD = 1; bestErr = Math.abs(1 - frac); }
-  let lo: [number, number] = [0, 1];
-  let hi: [number, number] = [1, 1];
-  for (let iter = 0; iter < 100; iter++) {
-    const mN = lo[0] + hi[0];
-    const mD = lo[1] + hi[1];
-    if (mD > maxDen) break;
-    const val = mN / mD;
-    const err = Math.abs(val - frac);
-    if (err < bestErr) { bestErr = err; bestN = mN; bestD = mD; }
-    if (val < frac) lo = [mN, mD];
-    else if (val > frac) hi = [mN, mD];
-    else break;
+/** The fraction Excel shows for `frac` (0 <= frac < 1): over a fixed divisor,
+ *  or the last convergent of its continued fraction whose denominator has at
+ *  most `digits` digits. The denominators grow at least as fast as the
+ *  Fibonacci numbers, so the loop is short. */
+function approximateFraction(frac: number, digits: number, fixed: number | null): [number, number] {
+  if (fixed !== null) return [Math.round(frac * fixed), fixed];
+  const maxDen = 10 ** Math.min(digits, 7) - 1;
+  let [n0, d0, n1, d1] = [1, 0, 0, 1];
+  for (let rest = frac; rest > 1e-9;) {
+    const term = Math.floor(1 / rest);
+    const d2 = d0 + term * d1;
+    if (!(d2 <= maxDen)) break;
+    [n0, d0, n1, d1] = [n1, d1, n0 + term * n1, d2];
+    rest = 1 / rest - term;
   }
-  return [bestN, bestD];
+  return [n1, d1];
+}
+
+/**
+ * Render a fraction section (§18.8.30 `# ?/?`, `?/8`), laid out as Excel for
+ * Windows does (`TEXT` results; the table is in the tests). `?` pads, so that
+ * the slashes of a column line up: a value without a fraction keeps the room of
+ * the fraction as spaces, unless a `0` asks for its digits.
+ */
+function renderFraction(lex: LexedSection, abs: number, negative: boolean, symbols: NumberSymbols): string {
+  const { parts } = lex;
+  const numerAt = parts.findIndex(p => p.kind === 'numer');
+  const denomAt = parts.findIndex(p => p.kind === 'denom');
+  const numer = parts[numerAt] as Extract<SecPart, { kind: 'numer' }>;
+  const denom = parts[denomAt] as Extract<SecPart, { kind: 'denom' }>;
+  const mixed = lex.intSpec !== '';
+  let whole = Math.floor(abs);
+  let [n, d] = approximateFraction(abs - whole, denom.ph.length, denom.fixed);
+  if (!mixed) n += whole * d;
+  else if (n === d) { whole += 1; n = 0; }
+
+  const blank = mixed && n === 0 && !numer.ph.includes('0');
+  const padded = /\?/.test(numer.ph + denom.ph);
+  const pads = (denom.ph.match(/[?0]/g) ?? []).length;
+  const wholeText = fillIntegerTemplate(whole > 0 || blank ? String(whole) : '', lex.intSpec, lex.grouping ? symbols.group : null);
+  const wholeDigits = assignIntegerText(parts, wholeText);
+  const lastWhole = mixed ? Math.max(...wholeDigits.keys()) : numerAt - 1;
+  const spaces = (text: string, show: boolean) => (show ? ' '.repeat(text.length) : '');
+
+  // A whole part of zero keeps its minus, an improper fraction of zero does not.
+  let out = negative && (mixed || n > 0) ? '-' : '';
+  parts.forEach((p, at) => {
+    const ofFraction = at > lastWhole && at <= denomAt;
+    if (p.kind === 'intph') out += wholeDigits.get(at) ?? '';
+    else if (p.kind === 'percent') out += '%';
+    else if (p.kind === 'numer') {
+      const first = p.ph.indexOf('?');
+      out += blank ? spaces(first < 0 ? '' : p.ph.slice(first), true) : fillIntegerTemplate(String(n), p.ph, null);
+    } else if (p.kind === 'slash') out += blank ? spaces('/', padded) : '/';
+    else if (p.kind === 'denom') {
+      const digits = p.fixed !== null ? String(p.fixed)
+        : String(d).padStart(p.ph.includes('0') ? p.ph.length - p.ph.indexOf('0') : 0, '0');
+      out += blank ? ' '.repeat(p.fixed !== null ? digits.length : pads) : digits.padEnd(p.fixed !== null ? 0 : pads);
+    } else if (p.kind === 'lit') {
+      if (!ofFraction) out += p.text;
+      else if (blank) out += spaces(p.text, padded);
+      // Between the whole part and the numerator, text needs both of them.
+      else if (at < numerAt && !/[0-9]/.test(wholeText)) out += spaces(p.text, numer.ph[0] === '?');
+      else out += p.text;
+    }
+  });
+  return out;
 }
 
 /**
@@ -1247,58 +1278,9 @@ function renderNumericSection(
   if (lex.commaScale > 0) value = value / Math.pow(1000, lex.commaScale);
 
   const negative = value < 0;
-  const sign = negative ? '-' : '';
   const abs = Math.abs(value);
 
-  // ── Fraction section (`# ?/?`, `?/8`, …) ──────────────────────────────────
-  if (lex.fraction) {
-    let whole = Math.floor(abs);
-    const frac = abs - whole;
-    const { wholeSpec, numSpec, denSpec, fixedDen } = lex.fraction;
-    const hasWholePart = wholeSpec.length > 0; // e.g. `# ?/?` has a `#` whole part
-    let [numr, den] = approximateFraction(frac, denSpec.length, fixedDen);
-    // A fraction that rounds to a whole carries into the whole part.
-    if (hasWholePart && numr === den) { whole += 1; numr = 0; }
-
-    // §18.8.30: `?` pads insignificant positions with spaces so fractions align
-    // on the slash — the numerator right-aligns (pad left), the denominator
-    // left-aligns (pad right). `0` would zero-pad instead.
-    const padNum = (n: number, ph: string): string => {
-      let s = String(n);
-      const pad = ph.includes('0') ? '0' : ' ';
-      while (s.length < ph.length) s = pad + s;
-      return s;
-    };
-    const padDen = (n: number, ph: string): string => {
-      let s = String(n);
-      const pad = ph.includes('0') ? '0' : ' ';
-      while (s.length < ph.length) s = s + pad;
-      return s;
-    };
-
-    let out = sign;
-    if (hasWholePart) {
-      // Without a fraction to show, a zero whole shows also under `#`: a value
-      // of 0 is `0`, not a blank cell (as in chart labels).
-      const wholeText = whole > 0 || numr === 0 || wholeSpec.includes('0') ? String(whole) : '';
-      if (numr === 0) {
-        // Integral value: Excel blanks the whole " n/d" group (including the
-        // slash) with spaces so the whole number lines up with fractional
-        // neighbours in the column. Width = space + numerator + slash + denom.
-        const denWidth = fixedDen !== null ? String(fixedDen).length : (denSpec.length || 1);
-        out += wholeText + ' '.repeat(1 + numSpec.length + 1 + denWidth);
-      } else {
-        const denText = fixedDen !== null ? String(fixedDen) : padDen(den, denSpec);
-        out += wholeText + ' ' + padNum(numr, numSpec) + '/' + denText;
-      }
-    } else {
-      // Pure fraction: fold the whole part back into the numerator.
-      const totalNumr = numr + whole * den;
-      const denText = fixedDen !== null ? String(fixedDen) : padDen(den, denSpec);
-      out += padNum(totalNumr, numSpec) + '/' + denText;
-    }
-    return out;
-  }
+  if (lex.fraction) return renderFraction(lex, abs, negative, symbols);
 
   // ── Scientific section ────────────────────────────────────────────────────
   if (lex.exp) {
@@ -1324,7 +1306,7 @@ function renderNumericSection(
     const fracText = fillFractionText(mFrac, lex.fracSpec);
     const expSign = e < 0 ? '-' : (lex.exp.plus ? '+' : '');
     const expText = 'E' + expSign + String(Math.abs(e)).padStart(lex.exp.width, '0');
-    return sign + assembleFixed(lex, intText, fracText, expText, symbols.decimal);
+    return (negative ? '-' : '') + assembleFixed(lex, intText, fracText, expText, symbols.decimal);
   }
 
   // ── Plain fixed-point section ─────────────────────────────────────────────
@@ -1341,7 +1323,23 @@ function renderNumericSection(
   const intText = fillIntegerTemplate(intDigits, lex.intSpec, lex.grouping ? symbols.group : null);
   const fracText = fillFractionText(fracDigits, lex.fracSpec);
 
+  // A number that rounds to zero has no minus; a section of text alone keeps it.
+  const sign = negative && (/[1-9]/.test(rounded) || lex.intSpec + lex.fracSpec === '') ? '-' : '';
   return sign + assembleFixed(lex, intText, fracText, '', symbols.decimal);
+}
+
+/** Split rendered integer text back over the `intph` positions, from the
+ *  right: the first placeholder takes all the characters that are left. */
+function assignIntegerText(parts: readonly SecPart[], text: string): Map<number, string> {
+  const assigned = new Map<number, string>();
+  const places = parts.flatMap((p, at) => (p.kind === 'intph' ? [at] : []));
+  let end = text.length;
+  for (let k = places.length - 1; k >= 0; k--) {
+    const start = k === 0 ? 0 : Math.max(0, end - 1);
+    assigned.set(places[k], text.slice(start, end));
+    end = start;
+  }
+  return assigned;
 }
 
 /**
@@ -1351,31 +1349,11 @@ function renderNumericSection(
  * land at their original positions.
  */
 function assembleFixed(lex: LexedSection, intText: string, fracText: string, expText: string, decimal: string): string {
-  // Split the pre-rendered integer text back across the intph placeholder
-  // positions. We fill from the right: the last intph gets the last char of
-  // intText, earlier ones the preceding chars, and the very first intph
-  // absorbs all remaining (overflow) characters.
-  const intChars = intText.split('');
-  const intPhIndices: number[] = [];
-  lex.parts.forEach((p, idx) => { if (p.kind === 'intph') intPhIndices.push(idx); });
   const fracChars = fracText.split('');
   const fracPhIndices: number[] = [];
   lex.parts.forEach((p, idx) => { if (p.kind === 'fracph') fracPhIndices.push(idx); });
 
-  const intAssign = new Map<number, string>();
-  let ci = intChars.length - 1;
-  for (let k = intPhIndices.length - 1; k >= 0; k--) {
-    if (k === 0) {
-      // First placeholder absorbs everything remaining (overflow digits).
-      let s = '';
-      while (ci >= 0) s = intChars[ci--] + s;
-      intAssign.set(intPhIndices[k], s);
-    } else if (ci >= 0) {
-      intAssign.set(intPhIndices[k], intChars[ci--]);
-    } else {
-      intAssign.set(intPhIndices[k], '');
-    }
-  }
+  const intAssign = assignIntegerText(lex.parts, intText);
   const fracAssign = new Map<number, string>();
   for (let k = 0; k < fracPhIndices.length; k++) {
     fracAssign.set(fracPhIndices[k], fracChars[k] ?? '');

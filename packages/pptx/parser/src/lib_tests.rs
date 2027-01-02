@@ -9950,6 +9950,21 @@ fn group_chain_at_parse_depth_limit_fits_default_test_stack() {
     ));
 }
 
+#[test]
+fn a_slide_extent_that_is_not_positive_is_read_as_absent() {
+    let size = |authored: &str| {
+        let data = rewrite_deck_xml(
+            build_nonstandard_slide_path_deck(),
+            "ppt/presentation.xml",
+            |xml| xml.replace(r#"cx="12192000" cy="6858000""#, authored),
+        );
+        let presentation = parse_pptx_model_native(&data).unwrap();
+        (presentation.slide_width, presentation.slide_height)
+    };
+    assert_eq!(size(r#"cx="0" cy="-5""#), (9_144_000, 6_858_000));
+    assert_eq!(size(r#"cx="914400" cy="0""#), (914_400, 6_858_000));
+}
+
 /// OPC permits a presentation relationship to point at a slide outside the
 /// conventional `ppt/slides/` folder. Every relationship part name and
 /// relative Target below is therefore rooted at the actual source part

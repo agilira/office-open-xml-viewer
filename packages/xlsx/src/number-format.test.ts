@@ -127,6 +127,20 @@ describe('General format code (§18.8.30 / LibreOffice custom numFmt)', () => {
     expect(fmt(10, 'GENERAL')).toBe('10');
     expect(fmt(10, ' General ')).toBe('10');
   });
+
+  it('takes a slash without a placeholder before it as text', () => {
+    expect(fmt(5, ',/8')).toBe('/8');
+    expect(fmt(5, '"a",/0')).toBe('a/5');
+    expect(fmt(5, ' , / #')).toBe('  / 5');
+    expect(fmt(0.5, '#/8')).toBe('4/8');
+  });
+
+  it('reads a code far over Office\'s length as General, for a number and a text', () => {
+    // Its cost grew with the square of its length, for each cell that has it.
+    expect(fmt(1234.5, '0'.repeat(200_000))).toBe('1234.5');
+    expect(formatCellValue({ value: { type: 'text', text: 'Rome' }, styleIndex: 0 } as Cell, styles(`${'x'.repeat(2_000)}@`))).toBe('Rome');
+    expect(fmt(7, '0'.repeat(255))).toBe('7'.padStart(255, '0'));
+  });
 });
 
 describe('General format — 11-character cap (ECMA-376 §18.8.30)', () => {

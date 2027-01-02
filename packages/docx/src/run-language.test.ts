@@ -767,6 +767,26 @@ describe('linear and allocation-free paths around language ranges', () => {
     expect(tagged[1]).toBeLessThan(400 * 6);
   });
 
+  it('measures one long span in work that grows with its length, keeping kerning over the seams', () => {
+    const acquire = (count: number, exact?: number) => {
+      const text = 'AV'.repeat(count / 2);
+      const span = { start: 0, end: count, text, advancePt: 0, font: {} } as unknown as TextShapeSpan;
+      // Each pair after the first scalar is kerned by one point.
+      const measure = (value: string) => 10 * value.length - Math.max(0, value.length - 1);
+      let units = 0;
+      const whole: string[] = [];
+      const prefix = contextualPrefixReader({ text, fontSizePt: 10, fonts: {} }, [span], measure(text), (request) => {
+        units += request.text.length;
+        return { advancePt: measure(request.text), ascentPt: 8, descentPt: 2 };
+      }, (boundary, _span, request) => { if (boundary === exact) whole.push(request.text); }, exact);
+      for (let end = 1; end <= count; end += 1) expect(prefix(end)).toBe(measure(text.slice(0, end)));
+      return { units, whole };
+    };
+    expect(acquire(8_000).units).toBeLessThan(acquire(2_000).units * 5);
+    // The boundary whose ink a caller keeps is measured from the start.
+    expect(acquire(2_000, 1_500).whole).toEqual(['AV'.repeat(750)]);
+  });
+
   it('builds untagged requests without language keys and shapes them without a Han table', () => {
     const text = createTextLayoutService({
       fonts: createFontResolver([{ requestedFamily: 'Face', resolvedFamily: 'Face', source: 'local' }]),

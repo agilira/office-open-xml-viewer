@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   deriveAgileKey,
   deriveIv,
@@ -127,14 +127,14 @@ describe('parseEncryptionInfo — §2.3.4.10', () => {
   });
 });
 
-describe('verifyPassword / decrypt — full pipeline against the fixture', () => {
-  function fixtureDescriptor() {
-    const info = readCfbStream(encryptedDocxSpin0(), 'EncryptionInfo');
-    const parsed = parseEncryptionInfo(info as Uint8Array);
-    if (parsed.kind !== 'agile') throw new Error('expected agile');
-    return parsed.descriptor;
-  }
+function fixtureDescriptor() {
+  const info = readCfbStream(encryptedDocxSpin0(), 'EncryptionInfo');
+  const parsed = parseEncryptionInfo(info as Uint8Array);
+  if (parsed.kind !== 'agile') throw new Error('expected agile');
+  return parsed.descriptor;
+}
 
+describe('verifyPassword / decrypt — full pipeline against the fixture', () => {
   it('accepts the correct password', async () => {
     const pke = fixtureDescriptor().passwordKeyEncryptor as PasswordKeyEncryptor;
     expect(await verifyPassword('test', pke)).toBe(true);
@@ -175,6 +175,44 @@ describe('verifyPassword / decrypt — full pipeline against the fixture', () =>
     const plain = await decryptPackage(pkg, desc.keyData, ik);
     expect(plain[0]).toBe(0x50);
     expect(plain[1]).toBe(0x4b);
+  });
+});
+
+describe('spinCount of the descriptor (§2.3.4.10: 0 to 10,000,000)', () => {
+  const info = (spinCount: string) => {
+    const bytes = readCfbStream(encryptedDocxSpin0(), 'EncryptionInfo') as Uint8Array;
+    const xml = new TextDecoder().decode(bytes.subarray(8));
+    expect(xml).toContain('spinCount="0"');
+    const body = new TextEncoder().encode(xml.replace('spinCount="0"', `spinCount="${spinCount}"`));
+    const out = new Uint8Array(8 + body.length);
+    out.set(bytes.subarray(0, 8));
+    out.set(body, 8);
+    return parseEncryptionInfo(out);
+  };
+
+  it.each(['10000001', '1e300', '-1', '0.5', 'x'])('does not take %s', (value) => {
+    expect(info(value)).toEqual({ kind: 'unknown' });
+  });
+
+  it.each(['0', '100000', '10000000'])('takes %s', (value) => {
+    expect(info(value)).toMatchObject({
+      kind: 'agile', descriptor: { passwordKeyEncryptor: { spinCount: Number(value) } },
+    });
+  });
+
+  it('verifies a password with the rounds of the key derivation, once', async () => {
+    const desc = fixtureDescriptor();
+    const digests = vi.spyOn(globalThis.crypto.subtle, 'digest');
+    try {
+      const count = async (spinCount: number) => {
+        digests.mockClear();
+        await verifyPassword('test', { ...desc.passwordKeyEncryptor, spinCount });
+        return digests.mock.calls.length;
+      };
+      expect(await count(50) - await count(0)).toBe(50);
+    } finally {
+      digests.mockRestore();
+    }
   });
 });
 

@@ -165,6 +165,8 @@ export function parseEncryptionInfo(bytes: Uint8Array): EncryptionInfoKind {
   return { kind: 'unknown' };
 }
 
+const MAX_SPIN_COUNT = 10_000_000;
+
 function parseAgileDescriptor(xmlBytes: Uint8Array): AgileEncryptionDescriptor | null {
   const xml = new TextDecoder('utf-8').decode(xmlBytes);
 
@@ -176,7 +178,9 @@ function parseAgileDescriptor(xmlBytes: Uint8Array): AgileEncryptionDescriptor |
   const eviB64 = attr(xml, 'encryptedKey', 'encryptedVerifierHashInput');
   const evvB64 = attr(xml, 'encryptedKey', 'encryptedVerifierHashValue');
   const ekvB64 = attr(xml, 'encryptedKey', 'encryptedKeyValue');
-  if (spinCount === null || eviB64 === null || evvB64 === null || ekvB64 === null) return null;
+  // §2.3.4.10 ST_SpinCount: an integer from 0 to 10,000,000. Each one is a hash.
+  if (spinCount === null || !Number.isInteger(spinCount) || spinCount < 0 || spinCount > MAX_SPIN_COUNT) return null;
+  if (eviB64 === null || evvB64 === null || ekvB64 === null) return null;
 
   const passwordKeyEncryptor: PasswordKeyEncryptor = {
     ...pkeBase,

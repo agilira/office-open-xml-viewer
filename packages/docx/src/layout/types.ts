@@ -1203,6 +1203,8 @@ export type FloatRegistryEntryPt =
       readonly avoidedByTablesAfter?: number;
       /** WrapExclusion.dropCap. */
       readonly dropCap?: true;
+      /** A drawing of the page's header: lines wrap around it, tables do not. */
+      readonly linesOnly?: true;
     }>;
 
 export type FloatRegistryCoordinateSpace = Exclude<

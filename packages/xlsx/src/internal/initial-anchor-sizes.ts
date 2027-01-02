@@ -45,6 +45,7 @@ import { EMU_PER_PX } from '@silurus/ooxml-core';
 import type { Worksheet } from '../types.js';
 import {
   resolveCellAnchorRect,
+  resolveStoredAnchorRect,
   type CellAnchorAxis,
   type CellAnchorSizeFacts,
   type RetainedAnchorExtent,
@@ -208,7 +209,7 @@ export function captureInitialAnchorSizes(
       if (!retainsInitialAnchorSize(anchor)) continue;
       axes ??= geometry.axesAtScale(initialScale);
       // No retained input: a tagged anchor's initial rect is from/to.
-      const rect = resolveCellAnchorRect(anchor, axes.col, axes.row, initialScale);
+      const rect = resolveStoredAnchorRect(anchor, axes.col, axes.row, initialScale);
       (entries ??= []).push(Object.freeze({
         family,
         index,

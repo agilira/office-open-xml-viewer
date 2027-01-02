@@ -1,5 +1,5 @@
 import type { LayoutParagraphBlock } from './layout-source-store.js';
-import type { PageStoryTableExclusion } from './header-footer-reserve.js';
+import type { PageStoryDrawingExclusion, PageStoryTableExclusion } from './header-footer-reserve.js';
 import type { SectionLayoutContext } from '../layout-context.js';
 import type { LayoutOptions } from './options.js';
 import type {
@@ -567,6 +567,8 @@ export interface BodyLayoutSession {
   /** Registers the page's positioned header and footer tables before its body
    * is laid out (WORD_HEADER_FOOTER_POSITIONED_TABLE). */
   registerPageStoryTables?(tables: readonly PageStoryTableExclusion[]): void;
+  /** The same for the drawings of its header (WORD_HEADER_ANCHOR_WRAP). */
+  registerPageStoryDrawings?(drawings: readonly PageStoryDrawingExclusion[]): void;
   moveAcquisitionCursor(location: BodyAcquisitionLocation): void;
   /** What takes the page's float registries back to their present content
    * (`word-text-table-earlier-line-push`). */

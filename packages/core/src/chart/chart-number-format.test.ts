@@ -344,4 +344,16 @@ describe('a zero without a 0 placeholder', () => {
     expect(formatChartValWithCode(0, '#E+0', false, undefined, 'en-US')).toBe('0E+0');
     expect(formatChartValWithCode(1234, '#,###', false, undefined, 'en-US')).toBe('1,234');
   });
+
+  it('signs a label as a worksheet cell does', () => {
+    const labels = (value: number, ...codes: string[]) => codes.map((code) => formatChartValWithCode(value, code));
+    // A number that rounds to zero has no minus; one that does not, and a text, keep it.
+    expect(labels(-0.25, '0', '#,##0', '0.0', '0%', '0.0E+00', '"N/A"', '0;-0'))
+      .toEqual(['0', '0', '-0.3', '-25%', '-2.5E-01', '-N/A', '-0']);
+    // A condition that positive values meet too keeps the minus.
+    expect(labels(-5, '[<1000]0;0.0,"K"', '[<0]0;0', '[>=0]0;(0)', '[>=0]0.0')).toEqual(['-5', '5', '(5)', '5']);
+    expect(labels(5, '[<0]0;[>10]0')).toEqual(['#']);
+    // A fraction of zero has none either.
+    expect([...labels(-0.04, '?/?'), ...labels(-0.5, '?/?')]).toEqual(['0/1', '-1/2']);
+  });
 });

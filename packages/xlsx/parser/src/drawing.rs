@@ -12,7 +12,9 @@ use ooxml_common::blip::{
 };
 use ooxml_common::bullet::BulletProps;
 use ooxml_common::depth::{parse_guarded, DepthGuard};
-use ooxml_common::drawing::{DrawingGroupSpec, DrawingGroupTransform, DrawingRect};
+use ooxml_common::drawing::{
+    stores_turned_box, DrawingGroupSpec, DrawingGroupTransform, DrawingRect,
+};
 use ooxml_common::math::{display_equations, parse_styled_omath, MathLook, MathSettings};
 use ooxml_common::ns::{attr_ns, is_a_ns, is_xdr_ns, relationships};
 use ooxml_common::retained_package::FormatPackage;
@@ -406,6 +408,11 @@ fn parse_drawing_doc_anchors(
             anchor_ext_cy,
             native_ext_cx,
             native_ext_cy,
+            quarter_turned: stores_turned_box(
+                rotation.unwrap_or(0.0),
+                flip_h.is_some(),
+                flip_v.is_some(),
+            ),
             rotation,
             flip_h,
             flip_v,
@@ -1948,6 +1955,7 @@ fn parse_shape_doc_anchors(
         //       to define the anchor's drawing-coord system; the stand-alone
         //       path treats the shape as filling 100 % of the anchor rect.
         let mut shapes: Vec<ShapeInfo> = Vec::new();
+        let mut quarter_turned = false;
         if let Some(grp) = content
             .children()
             .find(|n| n.is_element() && n.tag_name().name() == "grpSp")
@@ -1976,6 +1984,7 @@ fn parse_shape_doc_anchors(
             // Preserve the raw top-level grpSp transform extent. Tagged anchor
             // placement is resolved separately from its markers / anchor ext;
             // untagged legacy models retain the existing native-size policy.
+            quarter_turned = stores_turned_box(root.rot, root.flip_h, root.flip_v);
             native_ext_cx = root.ext_x as i64;
             native_ext_cy = root.ext_y as i64;
 
@@ -2064,6 +2073,7 @@ fn parse_shape_doc_anchors(
             if (zero_x || zero_y) && (xfrm.ext_x < 0.0 || xfrm.ext_y < 0.0) {
                 continue;
             }
+            quarter_turned = stores_turned_box(xfrm.rot, xfrm.flip_h, xfrm.flip_v);
             native_ext_cx = xfrm.ext_x as i64;
             native_ext_cy = xfrm.ext_y as i64;
             // Normalize against the shape's own extent; a zero axis has no
@@ -2116,6 +2126,7 @@ fn parse_shape_doc_anchors(
             edit_as,
             native_ext_cx,
             native_ext_cy,
+            quarter_turned,
             anchor_tag: Some(xml_anchor_tag),
             anchor_ext_cx,
             anchor_ext_cy,
@@ -2726,6 +2737,7 @@ pub(crate) fn parse_ole_object_anchors(
             rotation: None,
             flip_h: None,
             flip_v: None,
+            quarter_turned: false,
             image_path,
             mime_type,
             svg_image_path: None,
@@ -4869,6 +4881,7 @@ mod blip_svg_tests {
         assert_eq!(anchor.native_ext_cx, 0);
         assert_eq!(anchor.native_ext_cy, 0);
         assert_eq!(anchor.rotation, Some(-90.0));
+        assert!(anchor.quarter_turned);
         assert_eq!(anchor.flip_h, Some(true));
         assert_eq!(anchor.flip_v, Some(true));
     }
@@ -4890,10 +4903,12 @@ mod blip_svg_tests {
                     .next()
                     .unwrap();
             assert_eq!(anchor.rotation, None, "rot={rot}");
+            assert!(!anchor.quarter_turned);
             assert_eq!(anchor.flip_h, None);
             assert_eq!(anchor.flip_v, None);
             let json = serde_json::to_string(&anchor).unwrap();
             assert!(!json.contains("rotation"), "rot={rot}: {json}");
+            assert!(!json.contains("quarterTurned"), "rot={rot}: {json}");
             assert!(!json.contains("flipH"), "rot={rot}: {json}");
             assert!(!json.contains("flipV"), "rot={rot}: {json}");
         }
@@ -4997,6 +5012,7 @@ mod blip_svg_tests {
             rotation: None,
             flip_h: None,
             flip_v: None,
+            quarter_turned: false,
             image_path: "xl/media/image1.png".to_string(),
             mime_type: "image/png".to_string(),
             svg_image_path: Some("xl/media/image2.svg".to_string()),
@@ -5919,6 +5935,64 @@ mod group_transform_contract_tests {
     use super::*;
 
     #[test]
+    fn the_anchor_of_a_shape_or_group_tells_that_it_holds_the_turned_box() {
+        let turned = |element: &str, transform: &str| {
+            let shape = |attributes: &str| {
+                format!(
+                    r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="s"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm {attributes}><a:off x="0" y="0"/><a:ext cx="200" cy="100"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp>"#
+                )
+            };
+            let content = if element == "sp" {
+                shape(transform)
+            } else {
+                format!(
+                    r#"<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="3" name="g"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm {transform}><a:off x="0" y="0"/><a:ext cx="200" cy="100"/><a:chOff x="0" y="0"/><a:chExt cx="200" cy="100"/></a:xfrm></xdr:grpSpPr>{}</xdr:grpSp>"#,
+                    shape("")
+                )
+            };
+            let xml = format!(
+                r#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:twoCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>9</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>{content}<xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#
+            );
+            let anchors = parse_shape_anchors(
+                &xml,
+                &[],
+                &ThemeFormatScheme::default(),
+                (None, None),
+                &HashMap::new(),
+            );
+            assert_eq!(anchors.len(), 1, "{element} {transform}");
+            // The object fills its own box, whatever the anchor holds.
+            let shape = &anchors[0].shapes[0];
+            for (value, expected) in [
+                (shape.x, 0.0),
+                (shape.y, 0.0),
+                (shape.w, 1.0),
+                (shape.h, 1.0),
+            ] {
+                assert!((value - expected).abs() < 1e-9, "{element} {transform}");
+            }
+            anchors[0].quarter_turned
+        };
+        for element in ["sp", "grpSp"] {
+            for (transform, expected) in [
+                (r#"rot="5400000""#, true),
+                (r#"rot="16200000""#, true),
+                (r#"rot="2700000""#, true),
+                (r#"rot="2700000" flipH="1""#, false),
+                ("", false),
+                (r#"rot="10800000""#, false),
+                (r#"rot="1800000""#, false),
+            ] {
+                assert_eq!(
+                    turned(element, transform),
+                    expected,
+                    "{element} {transform}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn quarter_turned_leaf_uses_shared_non_uniform_group_mapping() {
         let xml = r#"<xdr:grpSp xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
                                   xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
@@ -5964,10 +6038,12 @@ mod group_transform_contract_tests {
 
         assert_eq!(shapes.len(), 1);
         let shape = &shapes[0];
-        assert!((shape.x - 0.0).abs() < 1e-9);
-        assert!((shape.y - 0.4).abs() < 1e-9);
-        assert!((shape.w - 1.0).abs() < 1e-9);
-        assert!((shape.h - 0.2).abs() < 1e-9);
+        // The group is twice as high: the bar, which stands upright, gets twice
+        // as long about the same centre, and no thicker.
+        assert!((shape.x + 0.5).abs() < 1e-9);
+        assert!((shape.y - 0.45).abs() < 1e-9);
+        assert!((shape.w - 2.0).abs() < 1e-9);
+        assert!((shape.h - 0.1).abs() < 1e-9);
         assert_eq!(shape.rot, 90.0);
     }
 

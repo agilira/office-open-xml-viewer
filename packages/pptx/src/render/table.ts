@@ -27,6 +27,31 @@ function isHorizontalCellVert(vert: unknown): boolean {
     && /^[ \t\r\n]*horz[ \t\r\n]*$/.test(vert);
 }
 
+/** The columns a cell covers and the last row it reaches. */
+interface CellCoverage { readonly span: number; readonly last: number }
+
+/** Grid slots that the spans of a table may cover together, overlaps included,
+ * when its own grid has fewer. */
+const MAX_OVERLAPPING_SLOTS = 1_000_000;
+
+/** What each cell covers, by row and cell. A span is any number in the file
+ * (CT_TableCell, ECMA-376 §21.1.3.16); it ends with the grid. Merged cells share
+ * no slot, so together they cover the grid at most once. Cells that cover more
+ * overlap; past {@link MAX_OVERLAPPING_SLOTS} they are taken without their
+ * spans, or the work would grow with the square of the table. */
+function tableCoverage(el: TableElement): CellCoverage[][] {
+  const columns = el.cols.length;
+  const cells = el.rows.reduce((sum, row) => sum + row.cells.length, 0);
+  let free = Math.max(MAX_OVERLAPPING_SLOTS, cells);
+  return el.rows.map((row, ri) => row.cells.map((cell, ci) => {
+    if (cell.hMerge || cell.vMerge) return { span: 1, last: ri };
+    const span = Math.max(1, Math.min(cell.gridSpan || 1, columns - ci));
+    const last = Math.min(ri + (cell.rowSpan || 1), el.rows.length) - 1;
+    free -= span * (last - ri + 1);
+    return free < 0 ? { span: 1, last: ri } : { span, last };
+  }));
+}
+
 /** A merged (rowSpan > 1) cell that row sizing resolves. */
 interface TableMerge {
   ri: number;
@@ -140,6 +165,8 @@ export function renderTableWithLayoutMemo(
   const colWidths = el.cols.map(c => emuToPx(c, scale));
   const numCols = colWidths.length;
 
+  const coverage = tableCoverage(el);
+
   // Spanned width starting at column `ci` for `span` columns.
   const spannedWidth = (ci: number, span: number): number => {
     let w = 0;
@@ -236,7 +263,7 @@ export function renderTableWithLayoutMemo(
       if (cell.textBody.shrinkOnOverflow) continue;
       const earlierRule = keepsEarlierRule(cell.textBody);
       if (earlierRule && row.height > 0 && !frameHasSlack) continue;
-      const cellW = spannedWidth(ci, cell.gridSpan || 1);
+      const cellW = spannedWidth(ci, coverage[ri][ci].span);
       // A growth-rule cell is measured with its own text colour, as painted,
       // so paint reuses these lines (tableParagraphLayout). An earlier-rule
       // cell keeps the earlier input, the black default: the colour takes
@@ -269,7 +296,7 @@ export function renderTableWithLayoutMemo(
       const span = cell.rowSpan || 1;
       if (span <= 1 || !cell.textBody) continue;
       if (cell.textBody.shrinkOnOverflow) continue;
-      const last = Math.min(el.rows.length, ri + span) - 1;
+      const { last } = coverage[ri][ci];
       const earlierRule = keepsEarlierRule(cell.textBody);
       let hasAutoHeightRow = false;
       for (let r = ri; r <= last; r++) if (el.rows[r].height === 0) hasAutoHeightRow = true;
@@ -279,7 +306,7 @@ export function renderTableWithLayoutMemo(
       // The measured height does not depend on the row heights, so it is
       // taken once, here. A merge whose content already fits the rows after
       // the first pass never adds height (rows only grow) and is left out.
-      const cellW = spannedWidth(ci, cell.gridSpan || 1);
+      const cellW = spannedWidth(ci, coverage[ri][ci].span);
       const input = sizingInput(earlierRule);
       const needed = (renderTextBody(
         ctx, tableTextBody(cell.textBody), 0, 0, cellW, 0, scale,
@@ -299,7 +326,7 @@ export function renderTableWithLayoutMemo(
     for (let r = ri; r <= last; r++) have += rowHeights[r];
     if (needed <= have) continue;
     if (earlierRule) {
-      const extra = (needed - have) / (cell.rowSpan || 1);
+      const extra = (needed - have) / (last - ri + 1);
       for (let r = ri; r <= last; r++) rowHeights[r] += extra;
     } else {
       rowHeights[last] += needed - have;
@@ -412,7 +439,8 @@ export function renderTableWithLayoutMemo(
   // Grid-slot → job index occupancy, so an interior edge can look up the adjacent
   // cell. A spanning anchor fills every slot it covers; the neighbour query on any
   // covered slot resolves back to that anchor job.
-  const occupancy: number[][] = el.rows.map(() => new Array<number>(numCols).fill(-1));
+  // A slot no cell covers has no entry.
+  const occupancy: number[][] = el.rows.map(() => []);
   for (let ri = 0; ri < el.rows.length; ri++) {
     const row = el.rows[ri];
     const rowY = rowTop[ri];
@@ -420,13 +448,11 @@ export function renderTableWithLayoutMemo(
       const cell = row.cells[ci];
       // Merged-cell continuations are drawn by their anchor cell.
       if (cell.hMerge || cell.vMerge) continue;
-      const span = cell.gridSpan || 1;
-      const rspan = cell.rowSpan || 1;
+      const { span, last: lastRi } = coverage[ri][ci];
       const cellW = spannedWidth(ci, span);
       let cellH = 0;
-      for (let s = 0; s < rspan; s++) cellH += rowHeights[ri + s] ?? 0;
+      for (let r = ri; r <= lastRi; r++) cellH += rowHeights[r];
       const colX = spannedLeft(ci, span);
-      const lastRi = Math.min(ri + rspan - 1, el.rows.length - 1);
       const jobIndex = jobs.length;
       jobs.push({ cell, colX, rowY, cellW, cellH, ci, ri, span, lastRi });
       // Record this cell's grid footprint so interior-edge neighbour lookups
@@ -577,7 +603,7 @@ export function renderTableWithLayoutMemo(
   const dpr = rc.dpr;
 
   // Resolve the job whose grid footprint covers slot (ri, ci), or null when the
-  // slot is empty / out of range (an occupancy value of -1 or an index off-grid).
+  // slot is empty / out of range (no occupancy value or an index off-grid).
   const jobAt = (ri: number, ci: number): typeof jobs[number] | null => {
     if (ri < 0 || ri >= occupancy.length) return null;
     if (ci < 0 || ci >= numCols) return null;

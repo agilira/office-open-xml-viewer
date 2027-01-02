@@ -101,13 +101,18 @@ describe.skipIf(!skia)('symbol text of metafiles on a Node canvas', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it.each(faces)('judges each code of %s (%s cmap) by what the canvas paints', (face) => {
+  it.each(faces)('judges each code of %s (%s cmap) by what the face paints', (face) => {
     const { context } = recording();
     const drawn = symbolCodeCoverage(context, face, '');
     const font = `64px "${face}"`;
     const undrawn = pixels(font, UNDRAWN);
     const codes = Array.from({ length: LAST - FIRST + 1 }, (_, index) => FIRST + index);
-    expect(codes.map(drawn)).toEqual(codes.map((code) => !pixels(font, String.fromCharCode(0xf000 + code)).equals(undrawn)));
+    // Neither the missing glyph nor one of another font of the host.
+    expect(codes.map(drawn)).toEqual(codes.map((code) => {
+      const text = String.fromCharCode(0xf000 + code);
+      const painted = pixels(font, text);
+      return !painted.equals(undrawn) && !painted.equals(pixels('64px "Ooxml Absent Fixture"', text));
+    }));
   });
 
   it('finds no code in a face that is not installed', () => {

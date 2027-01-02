@@ -28,7 +28,6 @@ use std::sync::Arc;
 use crate::break_line_source::BreakLineSource;
 use crate::chart_compatibility::apply_word_classic_chart_space_frame;
 use crate::document_projector::{DocumentBodyPlan, DocumentBodyProjector};
-use crate::drawing_compatibility::apply_word_direct_group_rect;
 use crate::final_view::{source_element, BlockElements, BodyBlocks, RevisionView};
 use crate::move_ranges::{is_paired_move, with_paired_moves, MoveRanges, PairedMoves};
 use crate::numbering::{
@@ -8398,6 +8397,15 @@ fn spec_default_geom() -> SectionGeom {
     }
 }
 
+/// A page extent of `<w:pgSz>`. §17.6.13 makes it a positive measure; a page
+/// without an area holds nothing, so any other value is read as absent and the
+/// document opens at the default size.
+fn page_extent(pg_sz: roxmltree::Node, name: &str) -> Option<f64> {
+    attr_w(pg_sz, name)
+        .map(|value| twips_to_pt(&value))
+        .filter(|extent| extent.is_finite() && *extent > 0.0)
+}
+
 /// ECMA-376 §17.6.13 `<w:pgSz>` + §17.6.11 `<w:pgMar>` — extract a section's page
 /// geometry from its `<w:sectPr>` into a `SectionGeom`. Returns `None` when the
 /// sectPr declares NEITHER `<w:pgSz>` NOR `<w:pgMar>` (a section that inherits both
@@ -8414,11 +8422,11 @@ fn section_geom(sect_pr: roxmltree::Node) -> Option<SectionGeom> {
     // Spec defaults (identical to parse_section's fallback).
     let mut geom = spec_default_geom();
     if let Some(pg_sz) = pg_sz {
-        if let Some(w) = attr_w(pg_sz, "w") {
-            geom.page_width = twips_to_pt(&w);
+        if let Some(width) = page_extent(pg_sz, "w") {
+            geom.page_width = width;
         }
-        if let Some(h) = attr_w(pg_sz, "h") {
-            geom.page_height = twips_to_pt(&h);
+        if let Some(height) = page_extent(pg_sz, "h") {
+            geom.page_height = height;
         }
     }
     if let Some(pg_mar) = pg_mar {
@@ -8451,12 +8459,8 @@ fn section_page_geometry_wire(sect_pr: roxmltree::Node) -> Option<SectionPageGeo
         return None;
     }
     Some(SectionPageGeometryWire {
-        page_width: page_size
-            .and_then(|node| attr_w(node, "w"))
-            .map(|value| twips_to_pt(&value)),
-        page_height: page_size
-            .and_then(|node| attr_w(node, "h"))
-            .map(|value| twips_to_pt(&value)),
+        page_width: page_size.and_then(|node| page_extent(node, "w")),
+        page_height: page_size.and_then(|node| page_extent(node, "h")),
         margin_top: margins
             .and_then(|node| attr_w(node, "top"))
             .map(|value| twips_to_pt(&value)),
@@ -13809,8 +13813,7 @@ fn parse_drawing_container(
                         }
                         _ => unreachable!("WPG walkers emit shapes and images"),
                     };
-                    // Walkers already applied the authored group hierarchy and
-                    // its bounded direct-leaf Word compatibility rule. This
+                    // Walkers already applied the authored group hierarchy. This
                     // wp:extent frame is only a coordinate-space adapter, not
                     // another authored group (Annex L §L.4.7.4).
                     let rect = frame.apply_rect(DrawingRect {
@@ -15316,18 +15319,15 @@ fn parse_group_pic(
         / 60000.0;
     let leaf_flip_h = matches!(xfrm.attribute("flipH"), Some("1") | Some("true"));
     let leaf_flip_v = matches!(xfrm.attribute("flipV"), Some("1") | Some("true"));
-    let mapped = apply_word_direct_group_rect(
-        xform,
-        DrawingRect {
-            x: ox,
-            y: oy,
-            width: cx,
-            height: cy,
-            rotation_degrees: leaf_rotation,
-            flip_h: leaf_flip_h,
-            flip_v: leaf_flip_v,
-        },
-    );
+    let mapped = xform.apply_rect(DrawingRect {
+        x: ox,
+        y: oy,
+        width: cx,
+        height: cy,
+        rotation_degrees: leaf_rotation,
+        flip_h: leaf_flip_h,
+        flip_v: leaf_flip_v,
+    });
 
     if cx <= 0.0 || cy <= 0.0 {
         return None;
@@ -15788,18 +15788,15 @@ fn parse_wsp_shape(
     // child's original centre to determine translation.
     let (width_pt, height_pt, local_x_pt, local_y_pt, rotation, flip_h, flip_v) =
         if let Some(transform) = group_transform {
-            let mapped = apply_word_direct_group_rect(
-                transform,
-                DrawingRect {
-                    x: ox,
-                    y: oy,
-                    width: cx,
-                    height: cy,
-                    rotation_degrees: rotation,
-                    flip_h,
-                    flip_v,
-                },
-            );
+            let mapped = transform.apply_rect(DrawingRect {
+                x: ox,
+                y: oy,
+                width: cx,
+                height: cy,
+                rotation_degrees: rotation,
+                flip_h,
+                flip_v,
+            });
             (
                 mapped.width / 12700.0,
                 mapped.height / 12700.0,
@@ -34048,6 +34045,33 @@ mod column_tests {
         assert!(orient(r#"<w:pgMar w:gutter="360"/>"#).is_null());
     }
 
+    #[test]
+    fn a_page_extent_that_is_not_positive_is_read_as_absent() {
+        let geometry = |size: &str| {
+            let xml = format!(
+                r#"<w:sectPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:pgSz {size}/></w:sectPr>"#
+            );
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            let geometry = section_geom(doc.root_element()).unwrap();
+            let wire = section_page_geometry_wire(doc.root_element()).unwrap();
+            (
+                geometry.page_width,
+                geometry.page_height,
+                wire.page_width,
+                wire.page_height,
+            )
+        };
+        assert_eq!(
+            geometry(r#"w:w="0" w:h="-200""#),
+            (612.0, 792.0, None, None)
+        );
+        // Each extent stands alone, and a small positive one is kept.
+        assert_eq!(
+            geometry(r#"w:w="200" w:h="0""#),
+            (10.0, 792.0, Some(10.0), None)
+        );
+    }
+
     /// ECMA-376 §17.6.13 `<w:pgSz>` / §17.6.11 `<w:pgMar>` — a mid-body section
     /// break carries its ENDING section's page geometry on `geom`. The final
     /// (body-level) section's geometry stays on `Document.section` (unchanged);
@@ -37258,8 +37282,9 @@ mod inline_wps_shape_tests {
             .collect();
         assert_eq!(children, vec![("ALPHA", 40.0, 20.0), ("BETA", 100.0, 20.0)]);
 
-        // A nested leaf stays on Annex L's authored-axis scale path. The
-        // wp:extent adapter must not turn it into a directly grouped leaf.
+        // Here wp:extent stretches the group to twice its width only. The leaf
+        // stands upright by its turn, also in a nested group, so the stretch
+        // widens what is seen of it: its own height.
         let nested_xml = xml
             .replace("<wp:extent cx=\"2540000\" cy=\"635000\"/>", "<wp:extent cx=\"2540000\" cy=\"317500\"/>")
             .replace("<wps:wsp>", "<wpg:grpSp><wpg:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1270000\" cy=\"317500\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"1270000\" cy=\"317500\"/></a:xfrm></wpg:grpSpPr><wps:wsp>")
@@ -37286,7 +37311,7 @@ mod inline_wps_shape_tests {
         let DocRun::Shape(nested_leaf) = &nested_paragraph.runs[0] else {
             panic!("leaf missing")
         };
-        assert_eq!((nested_leaf.width_pt, nested_leaf.height_pt), (40.0, 10.0));
+        assert_eq!((nested_leaf.width_pt, nested_leaf.height_pt), (20.0, 20.0));
 
         let outer_xml = format!(
             r#"<w:drawing

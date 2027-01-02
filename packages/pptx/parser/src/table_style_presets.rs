@@ -44,15 +44,6 @@ pub(crate) fn apply_transforms(hex: &str, transforms: &[(&str, i64)]) -> String 
                 gf = ng;
                 bf = nb;
             }
-            "shade" => {
-                // Generated table presets shade the encoded sRGB channels,
-                // unlike `ooxml_common::color::apply_color_transforms`, which
-                // shades PowerPoint colours in linear light. Keep this space
-                // choice local: moving it changes preset table colours.
-                rf *= v;
-                gf *= v;
-                bf *= v;
-            }
             "tint" => {
                 // ECMA-376 §20.1.2.3.34; PowerPoint applies tint in linear
                 // sRGB, including generated table presets. Tagged PDF controls
@@ -241,6 +232,36 @@ const MEDIUM_2: &str = r#"<a:tblStyle styleId="{073A0DAA-6AF3-43AB-8588-CEC1D06C
 <a:firstRow><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:prstClr val="black"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:bottom><a:ln w="38100" cmpd="sng"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></a:bottom></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:fill></a:tcStyle></a:firstRow>
 </a:tblStyle>"#;
 
+// Dark Style 1 is not in [MS-OE376]. Its fills and its 2 pt light lines are those
+// of a PowerPoint for Windows PDF (read by the upstream library for the neutral
+// style and Accent 1). The corners keep the fill of their row and the vertical
+// lines stop there: stated, because the cascade applies columns after rows.
+const DARK_1: &str = r#"<a:tblStyle styleId="{E8034E78-7F5D-4C2E-B375-FC64B27BC917}" styleName=""><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"><a:scrgbClr r="0" g="0" b="0"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:left><a:ln><a:noFill/></a:ln></a:left><a:right><a:ln><a:noFill/></a:ln></a:right><a:top><a:ln><a:noFill/></a:ln></a:top><a:bottom><a:ln><a:noFill/></a:ln></a:bottom><a:insideH><a:ln><a:noFill/></a:ln></a:insideH><a:insideV><a:ln><a:noFill/></a:ln></a:insideV></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"><a:tint val="20000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>
+<a:band1H><a:tcStyle><a:tcBdr></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"><a:tint val="40000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1H>
+<a:band1V><a:tcStyle><a:tcBdr></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"><a:tint val="40000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1V>
+<a:lastCol><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:scrgbClr r="0" g="0" b="0"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:left><a:ln w="25400" cmpd="sng"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></a:left></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"><a:tint val="60000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:lastCol>
+<a:firstCol><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:scrgbClr r="0" g="0" b="0"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:right><a:ln w="25400" cmpd="sng"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></a:right></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"><a:tint val="60000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:firstCol>
+<a:lastRow><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:scrgbClr r="0" g="0" b="0"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:top><a:ln w="25400" cmpd="sng"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></a:top></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"><a:tint val="60000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:lastRow>
+<a:seCell><a:tcStyle><a:tcBdr><a:left><a:ln><a:noFill/></a:ln></a:left></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"><a:tint val="60000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:seCell>
+<a:swCell><a:tcStyle><a:tcBdr><a:right><a:ln><a:noFill/></a:ln></a:right></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"><a:tint val="60000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:swCell>
+<a:firstRow><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:scrgbClr r="0" g="0" b="0"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:bottom><a:ln w="25400" cmpd="sng"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></a:bottom></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:fill></a:tcStyle></a:firstRow>
+<a:neCell><a:tcStyle><a:tcBdr><a:left><a:ln><a:noFill/></a:ln></a:left></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:fill></a:tcStyle></a:neCell>
+<a:nwCell><a:tcStyle><a:tcBdr><a:right><a:ln><a:noFill/></a:ln></a:right></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:fill></a:tcStyle></a:nwCell>
+</a:tblStyle>"#;
+
+const DARK_1_ACCENT: &str = r#"<a:tblStyle styleId="{125E5076-3810-47DD-B79F-674D7AD40C01}" styleName=""><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"><a:scrgbClr r="0" g="0" b="0"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:left><a:ln><a:noFill/></a:ln></a:left><a:right><a:ln><a:noFill/></a:ln></a:right><a:top><a:ln><a:noFill/></a:ln></a:top><a:bottom><a:ln><a:noFill/></a:ln></a:bottom><a:insideH><a:ln><a:noFill/></a:ln></a:insideH><a:insideV><a:ln><a:noFill/></a:ln></a:insideV></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>
+<a:band1H><a:tcStyle><a:tcBdr></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="accent1"><a:shade val="60000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1H>
+<a:band1V><a:tcStyle><a:tcBdr></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="accent1"><a:shade val="60000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1V>
+<a:lastCol><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:scrgbClr r="0" g="0" b="0"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:left><a:ln w="25400" cmpd="sng"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></a:left></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="accent1"><a:shade val="60000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:lastCol>
+<a:firstCol><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:scrgbClr r="0" g="0" b="0"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:right><a:ln w="25400" cmpd="sng"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></a:right></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="accent1"><a:shade val="60000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:firstCol>
+<a:lastRow><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:scrgbClr r="0" g="0" b="0"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:top><a:ln w="25400" cmpd="sng"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></a:top></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="accent1"><a:shade val="40000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:lastRow>
+<a:seCell><a:tcStyle><a:tcBdr><a:left><a:ln><a:noFill/></a:ln></a:left></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="accent1"><a:shade val="40000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:seCell>
+<a:swCell><a:tcStyle><a:tcBdr><a:right><a:ln><a:noFill/></a:ln></a:right></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="accent1"><a:shade val="40000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:swCell>
+<a:firstRow><a:tcTxStyle b="on"><a:fontRef idx="minor"><a:scrgbClr r="0" g="0" b="0"/></a:fontRef><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:bottom><a:ln w="25400" cmpd="sng"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></a:bottom></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:fill></a:tcStyle></a:firstRow>
+<a:neCell><a:tcStyle><a:tcBdr><a:left><a:ln><a:noFill/></a:ln></a:left></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:fill></a:tcStyle></a:neCell>
+<a:nwCell><a:tcStyle><a:tcBdr><a:right><a:ln><a:noFill/></a:ln></a:right></a:tcBdr><a:fill><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:fill></a:tcStyle></a:nwCell>
+</a:tblStyle>"#;
+
 // ── Family generators ────────────────────────────────────────────────────────
 
 fn themed_style_2(theme: &HashMap<String, String>, accent_idx: Option<u8>) -> TableStyleDef {
@@ -380,40 +401,6 @@ fn medium_style_4(theme: &HashMap<String, String>, accent_idx: Option<u8>) -> Ta
         whole_outer_v: border.clone(),
         whole_inside_h: border.clone(),
         whole_inside_v: border,
-    }
-}
-
-fn dark_style_1(theme: &HashMap<String, String>, accent_idx: Option<u8>) -> TableStyleDef {
-    if let Some(a) = accent(theme, accent_idx) {
-        let lt = lt1(theme).unwrap_or_else(|| "FFFFFF".into());
-        let dk = dk1(theme).unwrap_or_else(|| "000000".into());
-        let whole_color = apply_transforms(&a, &[("shade", 20000)]);
-        let band1h_color = apply_transforms(&a, &[("shade", 40000)]);
-        let col_color = apply_transforms(&a, &[("shade", 60000)]);
-        table_style! {
-            whole_fill: Some(solid(&whole_color)),
-            first_row_fill: Some(solid(&dk)),
-            last_row_fill: Some(solid(&col_color)),
-            first_col_fill: Some(solid(&col_color)),
-            last_col_fill: Some(solid(&col_color)),
-            band1h_fill: Some(solid(&band1h_color)),
-            first_row_border_b: Some(stroke(&lt)),
-        }
-    } else {
-        let dk = dk1(theme).unwrap_or_else(|| "000000".into());
-        let lt = lt1(theme).unwrap_or_else(|| "FFFFFF".into());
-        let whole_color = apply_transforms(&dk, &[("tint", 20000)]);
-        let band1h_color = apply_transforms(&dk, &[("tint", 40000)]);
-        let col_color = apply_transforms(&dk, &[("tint", 60000)]);
-        table_style! {
-            whole_fill: Some(solid(&whole_color)),
-            first_row_fill: Some(solid(&dk)),
-            last_row_fill: Some(solid(&col_color)),
-            first_col_fill: Some(solid(&col_color)),
-            last_col_fill: Some(solid(&col_color)),
-            band1h_fill: Some(solid(&band1h_color)),
-            first_row_border_b: Some(stroke(&lt)),
-        }
     }
 }
 
@@ -932,7 +919,20 @@ pub fn lookup_builtin_table_style(
         ),
         Family::MediumStyle3 => medium_style_3(theme, accent_idx),
         Family::MediumStyle4 => medium_style_4(theme, accent_idx),
-        Family::DarkStyle1 => dark_style_1(theme, accent_idx),
+        Family::DarkStyle1 => match accent_idx {
+            None => documented_style(
+                DARK_1,
+                "{E8034E78-7F5D-4C2E-B375-FC64B27BC917}",
+                None,
+                theme_source,
+            ),
+            Some(n) => documented_style(
+                DARK_1_ACCENT,
+                "{125E5076-3810-47DD-B79F-674D7AD40C01}",
+                Some(("accent1", n)),
+                theme_source,
+            ),
+        },
         Family::DarkStyle2 => dark_style_2(theme, accent_idx),
     };
     // Every built-in PowerPoint table style's wholeTbl text references the
@@ -1068,5 +1068,72 @@ mod tests {
         assert_eq!(total_separator.color, "1D6FA8");
         assert_eq!(total_separator.width, 38_100);
         assert_eq!(total_separator.cmpd.as_deref(), Some("dbl"));
+    }
+
+    /// The cells of a 5 x 3 table with every edge and the row bands on, in the
+    /// colours of a PowerPoint for Windows PDF.
+    #[test]
+    fn dark_style_1_is_light_text_on_the_measured_fills() {
+        let plain = [
+            ["804020", "804020", "804020"],
+            ["C0AFAB", "D8CECC", "C0AFAB"],
+            ["C0AFAB", "EDE8E7", "C0AFAB"],
+            ["C0AFAB", "D8CECC", "C0AFAB"],
+            ["C0AFAB", "C0AFAB", "C0AFAB"],
+        ];
+        let accented = [
+            ["804020", "804020", "804020"],
+            ["0C98AC", "0C98AC", "0C98AC"],
+            ["0C98AC", "12BFD8", "0C98AC"],
+            ["0C98AC", "0C98AC", "0C98AC"],
+            ["087E8F", "087E8F", "087E8F"],
+        ];
+        let styles = CATALOG
+            .iter()
+            .filter(|(_, family, _)| matches!(family, Family::DarkStyle1));
+        assert_eq!(styles.clone().count(), 7);
+        for (id, _, accent) in styles {
+            let theme = HashMap::from([
+                ("dk1".to_owned(), "804020".to_owned()),
+                ("lt1".to_owned(), "F9F9F9".to_owned()),
+                // Only the accent of the style itself is there to be used.
+                (format!("accent{}", accent.max(&1)), "12BFD8".to_owned()),
+            ]);
+            let style = lookup_builtin_table_style(id, &theme).expect("built-in style");
+            let cell =
+                |flags, row, col| crate::resolve_table_cell_style(&style, flags, row, col, 5, 3);
+            let all = crate::TableStyleFlags {
+                first_row: true,
+                last_row: true,
+                first_col: true,
+                last_col: true,
+                band_row: true,
+                ..Default::default()
+            };
+            let light = |line: &TableLineStyle| match line {
+                TableLineStyle::Stroke(line) => line.color == "F9F9F9" && line.width == 25_400,
+                _ => false,
+            };
+            let expected = if *accent == 0 { plain } else { accented };
+            for (row, fills) in expected.iter().enumerate() {
+                for (col, fill) in fills.iter().enumerate() {
+                    let cell = cell(all, row, col);
+                    let at = format!("{id} {row} {col}");
+                    assert_eq!(solid_color(&cell.fill), Some(*fill), "{at}");
+                    let body = (1..=3).contains(&row);
+                    assert_eq!(light(&cell.border_b), row == 0, "{at}");
+                    assert_eq!(light(&cell.border_t), row == 4, "{at}");
+                    assert_eq!(light(&cell.border_r), body && col == 0, "{at}");
+                    assert_eq!(light(&cell.border_l), body && col == 2, "{at}");
+                }
+            }
+            assert_eq!(style.whole_tbl.text.color.as_deref(), Some("F9F9F9"));
+            assert_eq!(style.whole_tbl.text.bold, None);
+            assert_eq!(style.first_row.text.bold, Some(true));
+            // Without the options a corner is a cell of the body, without lines.
+            let corner = cell(crate::TableStyleFlags::default(), 0, 0);
+            assert_eq!(solid_color(&corner.fill), Some(expected[2][1]), "{id}");
+            assert!(!light(&corner.border_b) && !light(&corner.border_r), "{id}");
+        }
     }
 }

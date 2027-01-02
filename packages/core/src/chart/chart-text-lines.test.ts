@@ -39,6 +39,15 @@ describe('authored chart text lines', () => {
     expect(authoredTextLines('  North  ')).toEqual(['  North  ']);
   });
 
+  it('reads a long run of breaks inside a label at once', () => {
+    // As a pattern over `\r\n|\r|\n`, each break doubled the time: 30 of them
+    // take far more than this test's time limit.
+    const lines = authoredTextLines(`\r\n\nA${'\r\n'.repeat(30)}B\r\r\n`);
+    expect(lines).toHaveLength(31);
+    expect([lines[0], lines[1], lines.at(-1)]).toEqual(['A', '', 'B']);
+    expect(authoredTextLines('\r\n'.repeat(30))).toEqual(['']);
+  });
+
   it('draws unbroken text with the exact single fillText call', () => {
     const { ctx, calls } = fakeCtx();
     fillAuthoredText(ctx, '  North  ', 3, 4, 12);

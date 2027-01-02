@@ -925,6 +925,11 @@ pub struct ShapeAnchor {
     pub anchor_ext_cx: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor_ext_cy: Option<i64>,
+    /// The anchor holds the box of the object after a quarter turn
+    /// (`ooxml_common::drawing::stores_turned_box`): its own box has width and
+    /// height exchanged about the same centre.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quarter_turned: bool,
     pub shapes: Vec<ShapeInfo>,
 }
 
@@ -1620,6 +1625,11 @@ pub struct ImageAnchor {
     pub flip_h: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flip_v: Option<bool>,
+    /// The anchor holds the box of the object after a quarter turn
+    /// (`ooxml_common::drawing::stores_turned_box`): its own box has width and
+    /// height exchanged about the same centre.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quarter_turned: bool,
     /// Zip path of the blip inside the package (e.g. `xl/media/image1.png`).
     /// The blip's own `r:embed` raster fallback when an svgBlip extension is
     /// present; otherwise the only source. Falls back to the SVG part itself
@@ -1777,6 +1787,10 @@ pub enum CfRule {
         /// boundary rather than substituting a standard threshold or guessing.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         ext_threshold_formula: bool,
+        /// What only the linked x14 extension says of the bars: an axis at
+        /// zero, and the look of negative bars. Absent without an extension.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        axis: Option<Box<DataBarAxis>>,
         /// §18.3.1.10 `stopIfTrue`; see `CfRule`. Serialized only when set.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         stop_if_true: bool,
@@ -1845,6 +1859,30 @@ pub enum CfRule {
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         stop_if_true: bool,
     },
+}
+
+/// The axis, direction and colours of an x14 `dataBar` ([MS-XLSX] 2.6.30
+/// CT_DataBar). An absent field is at its default, a colour that is not stated.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct DataBarAxis {
+    /// `axisPosition`: `middle` or `none`; absent is `automatic`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<String>,
+    /// `direction`: absent is that of the sheet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Fill and border of the bars of negative values, where they differ from
+    /// those of the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub negative_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub negative_border: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]

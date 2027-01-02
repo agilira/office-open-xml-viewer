@@ -1477,6 +1477,7 @@ export interface ImageAnchor {
     anchorTag?: DrawingAnchorTag;
     anchorExtCx?: number;
     anchorExtCy?: number;
+    quarterTurned?: boolean;
     nativeExtCx: number;
     nativeExtCy: number;
     rotation?: number;
@@ -2171,6 +2172,7 @@ export interface ShapeAnchor {
     anchorTag?: DrawingAnchorTag;
     anchorExtCx?: number;
     anchorExtCy?: number;
+    quarterTurned?: boolean;
     shapes: ShapeInfo[];
 }
 export type ShapeFill = Exclude<Fill, {

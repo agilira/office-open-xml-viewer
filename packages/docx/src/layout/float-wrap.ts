@@ -158,6 +158,8 @@ export type FloatRect =
     })
   | (FloatRectCore & {
       kind: 'frame';
+      /** FloatRegistryEntryPt.linesOnly. */
+      linesOnly?: true;
     });
 
 export type WrapSide = 'bothSides' | 'left' | 'right' | 'largest';

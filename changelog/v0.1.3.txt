@@ -1,0 +1,57 @@
+office-viewer v0.1.3 - Drawings where Office puts them, and hostile files
+=========================================================================
+
+Release Date: not released
+Type: Fixes to what is shown, and limits for files made to block the viewer.
+
+FIXED - Excel
+-------------
+- A shape or picture turned by about a quarter keeps its proportions. An arrow
+  that pointed down was drawn short and wide.
+- With frozen panes, drawings are shown in the frozen rows and columns too.
+- Data bars of Excel 2010 and later have their axis: negative values run left
+  from it, in their colour.
+- The height of a row takes in a title merged across columns.
+- Number formats: minutes, the minus of a number that rounds to zero,
+  sections with one condition.
+
+FIXED - Word
+------------
+- Body text goes around a drawing of the header that reaches into it, and
+  around one anchored in a later section of the same page.
+
+FIXED - PowerPoint
+------------------
+- Tables with "Dark Style 1" have their bands. They were black throughout.
+- A shape turned in a stretched group keeps its proportions, in Word and
+  Excel too.
+
+FIXED - all three
+-----------------
+- Files whose main part has another name open ("word/document2.xml").
+- A page or slide size of zero or less gives the usual size, not an empty view.
+- Symbols of WMF and EMF pictures drawn outside a browser (Node) are converted
+  also where another font of the machine has a glyph at their private code.
+
+LIMITS FOR HOSTILE FILES
+------------------------
+Chart labels of many parts, very long number formats, table cells that state
+millions of columns, passwords with billions of rounds and Word paragraphs of
+tens of thousands of spaces no longer block the window.
+
+COMPATIBILITY
+-------------
+ShapeAnchor and ImageAnchor have one new optional field, quarterTurned.
+
+KNOWN LIMITS
+------------
+- A Word paragraph with tens of thousands of tabs or line breaks is still slow,
+  over 9 seconds.
+- A Word table stays where it is under a drawing of the header.
+
+VERIFIED
+--------
+- The tests of the parsers, 4588, all pass. Of the viewers' 27,265 all but two
+  passed together; those two measure time and passed on their own, as fast as
+  with v0.1.2, on a machine that was busy.
+- The 273 public sample files look exactly as with v0.1.2.

@@ -53,7 +53,7 @@ import {
   type ChartImageFillUsage,
   type ChartImageFillUsageSize,
 } from '@silurus/ooxml-core';
-import type { ParsedWorkbook, Worksheet, ViewportRange, RenderViewportOptions } from './types.js';
+import type { ParsedWorkbook, ShapeInfo, Worksheet, ViewportRange, RenderViewportOptions } from './types.js';
 import {
   renderViewport,
   bindXlsxCanvasFonts,
@@ -77,7 +77,7 @@ import { GridGeometry } from './internal/grid-geometry.js';
 import { inheritWorksheetSizeContext } from './internal/worksheet-size-context.js';
 import type { CellAnchorSizeFacts } from './internal/cell-anchor-geometry.js';
 import { resolveWorksheetAnchorRect } from './internal/initial-anchor-sizes.js';
-import { rotatedImageBounds } from './internal/image-anchor-transform.js';
+import { rotatedImageBounds, shapeGroupBounds } from './internal/image-anchor-transform.js';
 import {
   clearOptionalImageUnavailable,
   markOptionalImageUnavailable,
@@ -198,6 +198,7 @@ function setImageRef(refs: Map<string, ImageRef>, key: string, ref: ImageRef): v
 
 interface CellAnchorRange extends CellAnchorSizeFacts {
   rotation?: number;
+  shapes?: readonly ShapeInfo[];
 }
 
 function anchorDisplaySize(
@@ -262,10 +263,12 @@ function anchorMayIntersectViewport(
   const rect = resolveWorksheetAnchorRect(ws, anchor, col, row, scale);
   if (rect.width <= 0 || rect.height <= 0) return false;
   const reachX = rect.width * effectReach.x, reachY = rect.height * effectReach.y;
-  const bounds = rotatedImageBounds(
-    { x: rect.x - reachX, y: rect.y - reachY, width: rect.width + 2 * reachX, height: rect.height + 2 * reachY },
-    anchor.rotation,
-  );
+  const reached = {
+    x: rect.x - reachX, y: rect.y - reachY, width: rect.width + 2 * reachX, height: rect.height + 2 * reachY,
+  };
+  const bounds = anchor.shapes
+    ? shapeGroupBounds(reached, anchor.shapes)
+    : rotatedImageBounds(reached, anchor.rotation);
   const effectiveFreeze = frame
     ? axes.effectiveFrozenBands({
         scale,

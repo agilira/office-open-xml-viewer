@@ -489,6 +489,8 @@ impl Shapes {
                     anchor_tag: None,
                     anchor_ext_cx: None,
                     anchor_ext_cy: None,
+                    // `drawing_rect` has already undone the turn of the box.
+                    quarter_turned: false,
                     shapes,
                 });
             }

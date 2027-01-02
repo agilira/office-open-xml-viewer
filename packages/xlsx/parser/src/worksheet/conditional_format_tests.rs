@@ -225,6 +225,49 @@ fn data_bar_lengths_are_of_the_extension_else_of_the_rule() {
     assert_eq!(lengths(full, Some("")), None);
 }
 
+/// [MS-XLSX] 2.6.30: the axis and the look of negative bars are facts of the
+/// extension; a colour counts only where its "same as positive" flag allows it.
+#[test]
+fn data_bar_axis_is_of_the_extension_alone() {
+    let axis = |attrs: &str, colors: &str| {
+        linked_data_bar(&format!(
+            r#"<x14:dataBar{attrs}><x14:cfvo type="autoMin"/><x14:cfvo type="autoMax"/>{colors}</x14:dataBar>"#
+        ))["axis"]
+            .clone()
+    };
+    let colors = r#"<x14:borderColor rgb="FF111111"/><x14:negativeFillColor rgb="FF222222"/><x14:negativeBorderColor rgb="FF333333"/><x14:axisColor rgb="FF444444"/>"#;
+    assert_eq!(
+        axis(
+            r#" border="1" negativeBarBorderColorSameAsPositive="0" axisPosition="middle" direction="rightToLeft""#,
+            colors
+        ),
+        serde_json::json!({
+            "position": "middle", "direction": "rightToLeft", "color": "#444444",
+            "negativeColor": "#222222", "border": "#111111", "negativeBorder": "#333333",
+        })
+    );
+    // Without `border` no border, and the flags turn the negative colours off.
+    assert_eq!(
+        axis(r#" negativeBarColorSameAsPositive="1""#, colors),
+        serde_json::json!({ "color": "#444444" })
+    );
+    assert_eq!(
+        axis(r#" border="1""#, colors)["negativeBorder"],
+        serde_json::Value::Null
+    );
+    // Unknown words are not passed on.
+    assert_eq!(
+        axis(r#" axisPosition="left" direction="up""#, ""),
+        serde_json::json!({})
+    );
+    let classic = parse_cf_rules(
+        r#"<conditionalFormatting sqref="A1"><cfRule type="dataBar" priority="1"><dataBar><cfvo type="min"/><cfvo type="max"/></dataBar></cfRule></conditionalFormatting>"#,
+    );
+    assert!(serde_json::to_value(&classic).unwrap()[0]
+        .get("axis")
+        .is_none());
+}
+
 #[test]
 fn linked_x14_thresholds_are_effective_not_string_comparisons() {
     let control = linked_data_bar(
